@@ -48,7 +48,7 @@ export default function LoginPage() {
             <GraduationCap className="h-7 w-7" />
           </div>
           <CardTitle className="text-xl font-extrabold">Montessori School Management</CardTitle>
-          <CardDescription>Sign in with your staff account (Admin, Teacher, or Accountant)</CardDescription>
+          <CardDescription>Sign in with your school staff account (Admin, Principal, Accountant, Receptionist, Coordinator, Teacher, or Staff)</CardDescription>
         </CardHeader>
         <CardContent>
           {missingEnv && (

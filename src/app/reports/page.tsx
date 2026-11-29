@@ -2,7 +2,7 @@ import { requireRole } from '@/lib/auth';
 import { createClient } from '@/lib/supabase/server';
 import { AppShell } from '@/components/layout/app-shell';
 import { ReportsClient } from '@/components/reports/reports-client';
-import type { AcademicSession, SchoolClass } from '@/types/database';
+import type { AcademicSession, DiscountType, SchoolClass } from '@/types/database';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,18 +14,17 @@ export default async function ReportsPage() {
     { data: classesData },
     { data: sessionsData },
     { data: studentsData },
-    { data: attData },
     { data: invData },
     { data: payData },
-    { data: resData },
   ] = await Promise.all([
     supabase.from('classes').select('*').order('sort_order'),
     supabase.from('academic_sessions').select('*').order('start_date', { ascending: false }),
-    supabase.from('students').select('id, student_code, full_name, admission_date_ad, status, enrollments(class_id, academic_session_id, classes(name), academic_sessions(name))'),
-    supabase.from('attendance').select('student_id, class_id, attendance_date, status').order('attendance_date', { ascending: false }).limit(200),
+    supabase
+      .from('students')
+      .select('id, student_code, full_name, admission_date_ad, status, scholarship_name, discount_type, discount_value, enrollments(class_id, academic_session_id, classes(name), academic_sessions(name))')
+      .order('student_code'),
     supabase.from('fee_invoices').select('*, students(full_name), classes(name)').order('created_at', { ascending: false }),
     supabase.from('fee_payments').select('*, students(full_name)').order('payment_date', { ascending: false }),
-    supabase.from('student_results').select('*, examinations(name, class_id), students(full_name), subjects(name)'),
   ]);
 
   const students = (studentsData || []).map((s) => {
@@ -36,6 +35,9 @@ export default async function ReportsPage() {
       full_name: s.full_name,
       admission_date_ad: s.admission_date_ad,
       status: s.status,
+      scholarship_name: s.scholarship_name || null,
+      discount_type: (s.discount_type || 'None') as DiscountType,
+      discount_value: Number(s.discount_value || 0),
       class_id: enr?.class_id || null,
       class_name: (enr?.classes as unknown as { name: string } | null)?.name || 'Unassigned',
       session_id: enr?.academic_session_id || null,
@@ -52,6 +54,8 @@ export default async function ReportsPage() {
     class_name: (i.classes as unknown as { name: string } | null)?.name || '',
     billing_year_bs: i.billing_year_bs,
     billing_month_bs: i.billing_month_bs,
+    discount_amount: Number(i.discount_amount),
+    scholarship_label: i.scholarship_label || null,
     total_amount: Number(i.total_amount),
     paid_amount: Number(i.paid_amount),
     balance_amount: Number(i.balance_amount),
@@ -68,22 +72,6 @@ export default async function ReportsPage() {
     payment_method: p.payment_method,
   }));
 
-  const results = (resData || []).map((r) => {
-    const ex = r.examinations as unknown as { name: string; class_id: string } | null;
-    const st = r.students as unknown as { full_name: string } | null;
-    const sub = r.subjects as unknown as { name: string } | null;
-    return {
-      id: r.id,
-      exam_name: ex?.name || '',
-      student_id: r.student_id,
-      student_name: st?.full_name || '',
-      class_id: ex?.class_id || '',
-      subject_name: sub?.name || '',
-      marks_obtained: r.marks_obtained !== null ? Number(r.marks_obtained) : null,
-      grade: r.grade,
-    };
-  });
-
   return (
     <AppShell user={user!} schoolName={schoolName}>
       <ReportsClient
@@ -92,10 +80,8 @@ export default async function ReportsPage() {
         currency={currency}
         schoolName={schoolName}
         students={students}
-        attendance={attData || []}
         invoices={invoices}
         payments={payments}
-        results={results}
       />
     </AppShell>
   );

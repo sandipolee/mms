@@ -1,4 +1,16 @@
-export type UserRole = 'Administrator' | 'Teacher' | 'Accountant';
+export const STAFF_ROLES = [
+  'Administrator',
+  'Principal',
+  'Accountant',
+  'Receptionist',
+  'Coordinator',
+  'Teacher',
+  'Staff',
+] as const;
+
+export type UserRole = (typeof STAFF_ROLES)[number];
+
+export type DiscountType = 'None' | 'Percentage' | 'Fixed';
 
 export interface UserProfile {
   id: string;
@@ -72,6 +84,9 @@ export interface StudentRecord {
   admission_date_ad: string;
   previous_school: string | null;
   status: 'Active' | 'Inactive' | 'Transferred' | 'Graduated';
+  scholarship_name: string | null;
+  discount_type: DiscountType;
+  discount_value: number;
   notes: string | null;
   created_at: string;
   updated_at: string;
@@ -85,19 +100,6 @@ export interface EnrollmentRecord {
   roll_number: number | null;
   status: 'Enrolled' | 'Promoted' | 'Transferred' | 'Completed';
   enrolled_at: string;
-}
-
-export type AttendanceStatus = 'Present' | 'Absent' | 'Late' | 'Leave';
-
-export interface AttendanceRecord {
-  id: string;
-  student_id: string;
-  class_id: string;
-  academic_session_id: string;
-  attendance_date: string;
-  status: AttendanceStatus;
-  remarks: string | null;
-  marked_by: string | null;
 }
 
 export interface FeeStructure {
@@ -124,6 +126,7 @@ export interface FeeInvoice {
   exam_amount: number;
   other_amount: number;
   discount_amount: number;
+  scholarship_label: string | null;
   total_amount: number;
   paid_amount: number;
   balance_amount: number;
@@ -140,37 +143,5 @@ export interface FeePayment {
   amount_paid: number;
   payment_method: 'Cash' | 'QR / Digital' | 'Bank Transfer' | 'Cheque';
   reference_number: string | null;
-  remarks: string | null;
-}
-
-export interface Examination {
-  id: string;
-  name: string;
-  exam_type: string;
-  class_id: string;
-  academic_session_id: string;
-  start_date: string;
-  end_date: string;
-  grading_system: 'Marks' | 'Grade' | 'Both';
-  is_published: boolean;
-}
-
-export interface Subject {
-  id: string;
-  class_id: string;
-  name: string;
-  code: string;
-  full_marks: number;
-  pass_marks: number;
-  sort_order: number;
-}
-
-export interface StudentResult {
-  id: string;
-  examination_id: string;
-  student_id: string;
-  subject_id: string;
-  marks_obtained: number | null;
-  grade: string | null;
   remarks: string | null;
 }

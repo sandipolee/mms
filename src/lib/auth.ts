@@ -27,7 +27,7 @@ export async function getAuthContext(): Promise<{
       full_name: authUser.email?.split('@')[0] || 'Staff',
       email: authUser.email || '',
       phone: null,
-      role: 'Teacher',
+      role: 'Staff',
       is_active: true,
       created_at: '',
       updated_at: '',

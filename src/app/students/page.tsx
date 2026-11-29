@@ -2,7 +2,7 @@ import { requireRole } from '@/lib/auth';
 import { createClient } from '@/lib/supabase/server';
 import { AppShell } from '@/components/layout/app-shell';
 import { StudentsClient, type EnrichedStudent } from '@/components/students/students-client';
-import type { AcademicSession, SchoolClass } from '@/types/database';
+import type { AcademicSession, DiscountType, SchoolClass } from '@/types/database';
 
 export const dynamic = 'force-dynamic';
 
@@ -38,6 +38,9 @@ export default async function StudentsPage() {
       admission_date_ad: row.admission_date_ad,
       previous_school: row.previous_school,
       status: row.status,
+      scholarship_name: row.scholarship_name || null,
+      discount_type: (row.discount_type || 'None') as DiscountType,
+      discount_value: Number(row.discount_value || 0),
       notes: row.notes,
       enrollment_id: enr?.id || null,
       class_id: enr?.class_id || null,

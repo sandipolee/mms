@@ -2,14 +2,24 @@
 
 import { useState } from 'react';
 import { toast } from 'sonner';
-import { Save, Shield } from 'lucide-react';
+import { Save, Shield, Info } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { schoolSettingsSchema } from '@/lib/validations';
 import { Button } from '@/components/ui/button';
 import { Input, Select } from '@/components/ui/input';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import type { AcademicSession, SchoolSettings, UserProfile, UserRole } from '@/types/database';
+import { STAFF_ROLES, type AcademicSession, type SchoolSettings, type UserProfile, type UserRole } from '@/types/database';
+
+const ROLE_GUIDE: Record<UserRole, string> = {
+  Administrator: 'Full access to students, classes, billing/ledger, reports, settings, and staff roles.',
+  Principal: 'Full executive access across students, classes, billing/ledger, reports, settings, and staff.',
+  Accountant: 'Manage fee structures, generate bills, collect payments, print receipts, and view student ledgers & reports.',
+  Receptionist: 'Register/edit/import students, manage classes, generate bills, collect fees, and print receipts.',
+  Coordinator: 'Manage classes & sessions, view students, and view school reports.',
+  Teacher: 'View students, classes & sessions, and school reports.',
+  Staff: 'View student directory and school reports.',
+};
 
 export function SettingsClient({
   initialSettings,
@@ -73,24 +83,14 @@ export function SettingsClient({
     }
   }
 
-  async function updateRole(userId: string, role: UserRole) {
-    const { error } = await supabase.from('users').update({ role }).eq('id', userId);
+  async function updateStaffMember(userId: string, updates: Partial<Pick<UserProfile, 'role' | 'full_name' | 'phone' | 'is_active'>>) {
+    const { error } = await supabase.from('users').update(updates).eq('id', userId);
     if (error) {
       toast.error(error.message);
       return;
     }
-    setStaff((prev) => prev.map((u) => (u.id === userId ? { ...u, role } : u)));
-    toast.success('Role updated');
-  }
-
-  async function toggleActive(userId: string, is_active: boolean) {
-    const { error } = await supabase.from('users').update({ is_active }).eq('id', userId);
-    if (error) {
-      toast.error(error.message);
-      return;
-    }
-    setStaff((prev) => prev.map((u) => (u.id === userId ? { ...u, is_active } : u)));
-    toast.success(is_active ? 'User activated' : 'User deactivated');
+    setStaff((prev) => prev.map((u) => (u.id === userId ? { ...u, ...updates } : u)));
+    toast.success('Staff profile updated');
   }
 
   return (
@@ -98,7 +98,7 @@ export function SettingsClient({
       <div>
         <h1 className="text-2xl font-extrabold tracking-tight">School Settings &amp; Staff Access</h1>
         <p className="text-sm text-slate-500 dark:text-slate-400">
-          Configure school identity, Bikram Sambat preferences, receipt numbering, and staff permissions
+          Configure school identity, Bikram Sambat preferences, receipt numbering, and multi-role staff access
         </p>
       </div>
 
@@ -154,14 +154,6 @@ export function SettingsClient({
                 <label className="mb-1 block text-xs font-bold">Principal Name</label>
                 <Input value={form.principal_name} onChange={(e) => setForm({ ...form, principal_name: e.target.value })} />
               </div>
-              <div>
-                <label className="mb-1 block text-xs font-bold">Report Card Header</label>
-                <Input value={form.report_card_header} onChange={(e) => setForm({ ...form, report_card_header: e.target.value })} />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-bold">Report Card Footer</label>
-                <Input value={form.report_card_footer} onChange={(e) => setForm({ ...form, report_card_footer: e.target.value })} />
-              </div>
             </div>
             <div className="flex justify-end">
               <Button type="submit" disabled={saving}>
@@ -177,37 +169,63 @@ export function SettingsClient({
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <Shield className="h-4 w-4 text-indigo-600" />
-            Staff Access &amp; Roles
+            Staff Directory &amp; Role Permissions
           </CardTitle>
+          <CardDescription>
+            Assign roles across Administrator, Principal, Accountant, Receptionist, Coordinator, Teacher, and Staff
+          </CardDescription>
         </CardHeader>
         <CardContent className="overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead>
               <tr className="border-b border-slate-200 text-xs font-bold uppercase text-slate-500 dark:border-slate-800">
-                <th className="py-2.5">Staff Member</th>
-                <th className="py-2.5">Email</th>
-                <th className="py-2.5">Role</th>
-                <th className="py-2.5">Status</th>
+                <th className="py-2.5 pr-3">Full Name</th>
+                <th className="py-2.5 pr-3">Email</th>
+                <th className="py-2.5 pr-3">Phone</th>
+                <th className="py-2.5 pr-3">Staff Role</th>
+                <th className="py-2.5 pr-3">Status</th>
                 <th className="py-2.5 text-right">Action</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {staff.map((u) => (
                 <tr key={u.id}>
-                  <td className="py-3 font-bold">{u.full_name}</td>
-                  <td className="py-3 text-slate-500">{u.email}</td>
-                  <td className="py-3">
+                  <td className="py-3 pr-3">
+                    <Input
+                      value={u.full_name}
+                      onChange={(e) =>
+                        setStaff((prev) => prev.map((x) => (x.id === u.id ? { ...x, full_name: e.target.value } : x)))
+                      }
+                      onBlur={(e) => updateStaffMember(u.id, { full_name: e.target.value })}
+                      className="h-8 text-xs font-semibold"
+                    />
+                  </td>
+                  <td className="py-3 pr-3 text-xs text-slate-500">{u.email}</td>
+                  <td className="py-3 pr-3">
+                    <Input
+                      value={u.phone || ''}
+                      placeholder="Phone"
+                      onChange={(e) =>
+                        setStaff((prev) => prev.map((x) => (x.id === u.id ? { ...x, phone: e.target.value } : x)))
+                      }
+                      onBlur={(e) => updateStaffMember(u.id, { phone: e.target.value || null })}
+                      className="h-8 w-32 text-xs"
+                    />
+                  </td>
+                  <td className="py-3 pr-3">
                     <Select
                       value={u.role}
-                      onChange={(e) => updateRole(u.id, e.target.value as UserRole)}
+                      onChange={(e) => updateStaffMember(u.id, { role: e.target.value as UserRole })}
                       className="h-8 w-40 text-xs"
                     >
-                      <option value="Administrator">Administrator</option>
-                      <option value="Teacher">Teacher</option>
-                      <option value="Accountant">Accountant</option>
+                      {STAFF_ROLES.map((role) => (
+                        <option key={role} value={role}>
+                          {role}
+                        </option>
+                      ))}
                     </Select>
                   </td>
-                  <td className="py-3">
+                  <td className="py-3 pr-3">
                     <Badge variant={u.is_active ? 'success' : 'secondary'}>
                       {u.is_active ? 'Active' : 'Inactive'}
                     </Badge>
@@ -216,7 +234,7 @@ export function SettingsClient({
                     <Button
                       variant="outline"
                       size="sm"
-                      onClick={() => toggleActive(u.id, !u.is_active)}
+                      onClick={() => updateStaffMember(u.id, { is_active: !u.is_active })}
                     >
                       {u.is_active ? 'Deactivate' : 'Activate'}
                     </Button>
@@ -225,6 +243,24 @@ export function SettingsClient({
               ))}
             </tbody>
           </table>
+        </CardContent>
+      </Card>
+
+      {/* Role Permissions Guide */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2 text-sm">
+            <Info className="h-4 w-4 text-indigo-600" />
+            Staff Role Permissions Guide
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {STAFF_ROLES.map((role) => (
+            <div key={role} className="rounded-xl border border-slate-100 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-800/40">
+              <Badge className="mb-1.5">{role}</Badge>
+              <p className="text-xs text-slate-600 dark:text-slate-300">{ROLE_GUIDE[role]}</p>
+            </div>
+          ))}
         </CardContent>
       </Card>
     </div>

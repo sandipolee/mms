@@ -13,6 +13,9 @@ export const studentFormSchema = z.object({
   roll_number: z.string().optional().or(z.literal('')),
   previous_school: z.string().optional().or(z.literal('')),
   status: z.enum(['Active', 'Inactive', 'Transferred', 'Graduated']),
+  scholarship_name: z.string().optional().or(z.literal('')),
+  discount_type: z.enum(['None', 'Percentage', 'Fixed']),
+  discount_value: z.string().optional().or(z.literal('')),
   notes: z.string().optional().or(z.literal('')),
   // Parent / Guardian
   father_name: z.string().optional().or(z.literal('')),
@@ -51,26 +54,6 @@ export const paymentSchema = z.object({
   payment_method: z.enum(['Cash', 'QR / Digital', 'Bank Transfer', 'Cheque']),
   reference_number: z.string().optional().or(z.literal('')),
   remarks: z.string().optional().or(z.literal('')),
-});
-
-export const examSchema = z.object({
-  name: z.string().min(2, 'Exam name is required'),
-  exam_type: z.string().min(2),
-  class_id: z.string().uuid('Select a class'),
-  academic_session_id: z.string().uuid('Select a session'),
-  start_date: z.string().min(10),
-  end_date: z.string().min(10),
-  grading_system: z.enum(['Marks', 'Grade', 'Both']),
-  is_published: z.boolean().default(false),
-});
-
-export const subjectSchema = z.object({
-  class_id: z.string().uuid('Select a class'),
-  name: z.string().min(2, 'Subject name is required'),
-  code: z.string().min(1, 'Subject code is required'),
-  full_marks: z.coerce.number().positive(),
-  pass_marks: z.coerce.number().min(0),
-  sort_order: z.coerce.number().int().min(1),
 });
 
 export const schoolSettingsSchema = z.object({

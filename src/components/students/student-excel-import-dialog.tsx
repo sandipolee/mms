@@ -124,6 +124,9 @@ export function StudentExcelImportDialog({
             address: item.address,
             admission_date_ad: item.admission_date_ad,
             previous_school: item.previous_school,
+            scholarship_name: item.scholarship_name,
+            discount_type: item.discount_type,
+            discount_value: item.discount_value,
             status: 'Active',
             notes: item.notes,
           })
@@ -302,6 +305,7 @@ export function StudentExcelImportDialog({
                     <th className="px-3 py-2.5">Full Name</th>
                     <th className="px-3 py-2.5">Class</th>
                     <th className="px-3 py-2.5">DOB (BS)</th>
+                    <th className="px-3 py-2.5">Scholarship</th>
                     <th className="px-3 py-2.5">Guardian &amp; Contact</th>
                     <th className="px-3 py-2.5">Validation</th>
                   </tr>
@@ -320,6 +324,11 @@ export function StudentExcelImportDialog({
                       <td className="px-3 py-2">{r.rawClass}</td>
                       <td className="px-3 py-2">
                         {r.data ? `${r.data.dob_bs_readable} BS` : '-'}
+                      </td>
+                      <td className="px-3 py-2">
+                        {r.data && r.data.discount_type !== 'None' && r.data.discount_value > 0
+                          ? `${r.data.discount_type === 'Percentage' ? `${r.data.discount_value}%` : `Rs. ${r.data.discount_value}`} (${r.data.scholarship_name || 'Discount'})`
+                          : '-'}
                       </td>
                       <td className="px-3 py-2">
                         {r.data ? `${r.data.guardian_name} (${r.data.contact_number})` : '-'}

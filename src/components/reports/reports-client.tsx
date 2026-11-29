@@ -8,17 +8,15 @@ import { Button } from '@/components/ui/button';
 import { Select, Input } from '@/components/ui/input';
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import type { AcademicSession, SchoolClass } from '@/types/database';
+import type { AcademicSession, DiscountType, SchoolClass } from '@/types/database';
 
 type ReportType =
   | 'students_by_class'
   | 'admissions'
-  | 'attendance'
+  | 'scholarships'
   | 'monthly_collection'
   | 'outstanding_fees'
-  | 'payment_history'
-  | 'exam_results'
-  | 'academic_history';
+  | 'payment_history';
 
 export function ReportsClient({
   classes,
@@ -26,10 +24,8 @@ export function ReportsClient({
   currency,
   schoolName,
   students,
-  attendance,
   invoices,
   payments,
-  results,
 }: {
   classes: SchoolClass[];
   sessions: AcademicSession[];
@@ -41,12 +37,14 @@ export function ReportsClient({
     full_name: string;
     admission_date_ad: string;
     status: string;
+    scholarship_name: string | null;
+    discount_type: DiscountType;
+    discount_value: number;
     class_id: string | null;
     class_name: string;
     session_id: string | null;
     session_name: string;
   }[];
-  attendance: { student_id: string; class_id: string; attendance_date: string; status: string }[];
   invoices: {
     id: string;
     invoice_number: string;
@@ -56,6 +54,8 @@ export function ReportsClient({
     class_name: string;
     billing_year_bs: number;
     billing_month_bs: number;
+    discount_amount: number;
+    scholarship_label: string | null;
     total_amount: number;
     paid_amount: number;
     balance_amount: number;
@@ -69,16 +69,6 @@ export function ReportsClient({
     payment_date: string;
     amount_paid: number;
     payment_method: string;
-  }[];
-  results: {
-    id: string;
-    exam_name: string;
-    student_id: string;
-    student_name: string;
-    class_id: string;
-    subject_name: string;
-    marks_obtained: number | null;
-    grade: string | null;
   }[];
 }) {
   const [reportType, setReportType] = useState<ReportType>('students_by_class');
@@ -94,11 +84,12 @@ export function ReportsClient({
         if (classFilter !== 'ALL' && s.class_id !== classFilter) return false;
         if (sessionFilter !== 'ALL' && s.session_id !== sessionFilter) return false;
         if (studentFilter !== 'ALL' && s.id !== studentFilter) return false;
+        if (reportType === 'scholarships' && (s.discount_type === 'None' || s.discount_value <= 0)) return false;
         if (fromDate && s.admission_date_ad < fromDate) return false;
         if (toDate && s.admission_date_ad > toDate) return false;
         return true;
       }),
-    [students, classFilter, sessionFilter, studentFilter, fromDate, toDate]
+    [students, classFilter, sessionFilter, studentFilter, fromDate, toDate, reportType]
   );
 
   const filteredInvoices = useMemo(
@@ -124,34 +115,38 @@ export function ReportsClient({
   );
 
   function handleExport() {
-    if (reportType === 'students_by_class' || reportType === 'admissions' || reportType === 'academic_history') {
+    if (reportType === 'students_by_class' || reportType === 'admissions' || reportType === 'scholarships') {
       exportToCsv(
         `${reportType}.csv`,
-        ['Student ID', 'Name', 'Class', 'Session', 'Admission (BS)', 'Status'],
+        ['Student ID', 'Name', 'Class', 'Session', 'Admission (BS)', 'Scholarship', 'Discount Type', 'Discount Value', 'Status'],
         filteredStudents.map((s) => [
           s.student_code,
           s.full_name,
           s.class_name,
           s.session_name,
           adToBs(s.admission_date_ad).readable,
+          s.scholarship_name || '',
+          s.discount_type,
+          s.discount_value,
           s.status,
         ])
       );
     } else if (reportType === 'outstanding_fees') {
       exportToCsv(
         'outstanding-fees.csv',
-        ['Invoice', 'Student', 'Class', 'BS Month', 'Total', 'Paid', 'Balance'],
+        ['Invoice', 'Student', 'Class', 'BS Month', 'Discount', 'Net Total', 'Paid', 'Balance'],
         filteredInvoices.map((i) => [
           i.invoice_number,
           i.student_name,
           i.class_name,
           `${getBSMonthName(i.billing_month_bs)} ${i.billing_year_bs}`,
+          i.discount_amount,
           i.total_amount,
           i.paid_amount,
           i.balance_amount,
         ])
       );
-    } else if (reportType === 'monthly_collection' || reportType === 'payment_history') {
+    } else {
       exportToCsv(
         `${reportType}.csv`,
         ['Receipt', 'Student', 'Date (BS)', 'Method', 'Amount'],
@@ -163,23 +158,6 @@ export function ReportsClient({
           p.amount_paid,
         ])
       );
-    } else if (reportType === 'exam_results') {
-      exportToCsv(
-        'exam-results.csv',
-        ['Exam', 'Student', 'Subject', 'Marks', 'Grade'],
-        results.map((r) => [r.exam_name, r.student_name, r.subject_name, r.marks_obtained, r.grade])
-      );
-    } else {
-      exportToCsv(
-        'attendance-report.csv',
-        ['Student', 'Class', 'Date (BS)', 'Status'],
-        attendance.map((a) => [
-          students.find((s) => s.id === a.student_id)?.full_name || a.student_id,
-          classes.find((c) => c.id === a.class_id)?.name || '',
-          adToBs(a.attendance_date).readable,
-          a.status,
-        ])
-      );
     }
   }
 
@@ -189,7 +167,7 @@ export function ReportsClient({
         <div>
           <h1 className="text-2xl font-extrabold tracking-tight">School Reports</h1>
           <p className="text-sm text-slate-500 dark:text-slate-400">
-            Filterable academic, attendance, fee, and examination reports with print &amp; CSV export
+            Student, scholarship, billing, and collection reports with Print/PDF &amp; CSV export
           </p>
         </div>
         <div className="flex gap-2">
@@ -207,12 +185,10 @@ export function ReportsClient({
         <Select value={reportType} onChange={(e) => setReportType(e.target.value as ReportType)} className="md:col-span-2">
           <option value="students_by_class">1. Student List by Class</option>
           <option value="admissions">2. Admission Report</option>
-          <option value="attendance">3. Attendance Report</option>
+          <option value="scholarships">3. Scholarship &amp; Discount Report</option>
           <option value="monthly_collection">4. Monthly Fee Collection</option>
           <option value="outstanding_fees">5. Outstanding Fee Report</option>
           <option value="payment_history">6. Student Payment History</option>
-          <option value="exam_results">7. Examination Results</option>
-          <option value="academic_history">8. Student Academic History</option>
         </Select>
 
         <Select value={classFilter} onChange={(e) => setClassFilter(e.target.value)}>
@@ -245,29 +221,42 @@ export function ReportsClient({
           </p>
         </div>
 
-        {(reportType === 'students_by_class' || reportType === 'admissions' || reportType === 'academic_history') && (
+        {(reportType === 'students_by_class' || reportType === 'admissions' || reportType === 'scholarships') && (
           <table className="w-full text-left text-sm">
             <thead>
               <tr className="border-b border-slate-200 text-xs font-bold uppercase text-slate-500">
                 <th className="py-2">ID</th>
                 <th className="py-2">Student Name</th>
                 <th className="py-2">Class</th>
-                <th className="py-2">Session</th>
                 <th className="py-2">Admission (BS)</th>
+                <th className="py-2">Scholarship / Discount</th>
                 <th className="py-2">Status</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {filteredStudents.map((s) => (
-                <tr key={s.id}>
-                  <td className="py-2 font-semibold">{s.student_code}</td>
-                  <td className="py-2 font-bold">{s.full_name}</td>
-                  <td className="py-2">{s.class_name}</td>
-                  <td className="py-2">{s.session_name}</td>
-                  <td className="py-2">{adToBs(s.admission_date_ad).readable} BS</td>
-                  <td className="py-2"><Badge>{s.status}</Badge></td>
-                </tr>
-              ))}
+              {filteredStudents.length === 0 ? (
+                <tr><td colSpan={6} className="py-8 text-center text-slate-400">No matching records.</td></tr>
+              ) : (
+                filteredStudents.map((s) => (
+                  <tr key={s.id}>
+                    <td className="py-2 font-semibold">{s.student_code}</td>
+                    <td className="py-2 font-bold">{s.full_name}</td>
+                    <td className="py-2">{s.class_name}</td>
+                    <td className="py-2">{adToBs(s.admission_date_ad).readable} BS</td>
+                    <td className="py-2">
+                      {s.discount_type !== 'None' && s.discount_value > 0 ? (
+                        <Badge variant="warning">
+                          {s.discount_type === 'Percentage' ? `${s.discount_value}%` : formatNPR(s.discount_value, currency)}{' '}
+                          • {s.scholarship_name || 'Discount'}
+                        </Badge>
+                      ) : (
+                        <span className="text-xs text-slate-400">Standard</span>
+                      )}
+                    </td>
+                    <td className="py-2"><Badge>{s.status}</Badge></td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         )}
@@ -280,23 +269,29 @@ export function ReportsClient({
                 <th className="py-2">Student</th>
                 <th className="py-2">Class</th>
                 <th className="py-2">BS Month</th>
-                <th className="py-2 text-right">Total</th>
+                <th className="py-2 text-right">Discount</th>
+                <th className="py-2 text-right">Net Total</th>
                 <th className="py-2 text-right">Paid</th>
                 <th className="py-2 text-right">Balance</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {filteredInvoices.map((i) => (
-                <tr key={i.id}>
-                  <td className="py-2 font-semibold">{i.invoice_number}</td>
-                  <td className="py-2 font-bold">{i.student_name}</td>
-                  <td className="py-2">{i.class_name}</td>
-                  <td className="py-2">{getBSMonthName(i.billing_month_bs)} {i.billing_year_bs}</td>
-                  <td className="py-2 text-right">{formatNPR(i.total_amount, currency)}</td>
-                  <td className="py-2 text-right">{formatNPR(i.paid_amount, currency)}</td>
-                  <td className="py-2 text-right font-bold text-rose-600">{formatNPR(i.balance_amount, currency)}</td>
-                </tr>
-              ))}
+              {filteredInvoices.length === 0 ? (
+                <tr><td colSpan={8} className="py-8 text-center text-slate-400">No outstanding invoices.</td></tr>
+              ) : (
+                filteredInvoices.map((i) => (
+                  <tr key={i.id}>
+                    <td className="py-2 font-semibold">{i.invoice_number}</td>
+                    <td className="py-2 font-bold">{i.student_name}</td>
+                    <td className="py-2">{i.class_name}</td>
+                    <td className="py-2">{getBSMonthName(i.billing_month_bs)} {i.billing_year_bs}</td>
+                    <td className="py-2 text-right text-amber-600">{i.discount_amount > 0 ? formatNPR(i.discount_amount, currency) : '-'}</td>
+                    <td className="py-2 text-right">{formatNPR(i.total_amount, currency)}</td>
+                    <td className="py-2 text-right">{formatNPR(i.paid_amount, currency)}</td>
+                    <td className="py-2 text-right font-bold text-rose-600">{formatNPR(i.balance_amount, currency)}</td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         )}
@@ -313,68 +308,19 @@ export function ReportsClient({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {filteredPayments.map((p) => (
-                <tr key={p.id}>
-                  <td className="py-2 font-semibold">{p.receipt_number}</td>
-                  <td className="py-2 font-bold">{p.student_name}</td>
-                  <td className="py-2">{adToBs(p.payment_date).readable} BS</td>
-                  <td className="py-2">{p.payment_method}</td>
-                  <td className="py-2 text-right font-bold text-emerald-600">{formatNPR(p.amount_paid, currency)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-
-        {reportType === 'attendance' && (
-          <table className="w-full text-left text-sm">
-            <thead>
-              <tr className="border-b border-slate-200 text-xs font-bold uppercase text-slate-500">
-                <th className="py-2">Student</th>
-                <th className="py-2">Class</th>
-                <th className="py-2">Date (BS)</th>
-                <th className="py-2">Status</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {attendance
-                .filter((a) => (classFilter === 'ALL' || a.class_id === classFilter) && (studentFilter === 'ALL' || a.student_id === studentFilter))
-                .slice(0, 100)
-                .map((a, idx) => (
-                  <tr key={idx}>
-                    <td className="py-2 font-bold">{students.find((s) => s.id === a.student_id)?.full_name || '-'}</td>
-                    <td className="py-2">{classes.find((c) => c.id === a.class_id)?.name || '-'}</td>
-                    <td className="py-2">{adToBs(a.attendance_date).readable} BS</td>
-                    <td className="py-2"><Badge>{a.status}</Badge></td>
+              {filteredPayments.length === 0 ? (
+                <tr><td colSpan={5} className="py-8 text-center text-slate-400">No payments found.</td></tr>
+              ) : (
+                filteredPayments.map((p) => (
+                  <tr key={p.id}>
+                    <td className="py-2 font-semibold">{p.receipt_number}</td>
+                    <td className="py-2 font-bold">{p.student_name}</td>
+                    <td className="py-2">{adToBs(p.payment_date).readable} BS</td>
+                    <td className="py-2">{p.payment_method}</td>
+                    <td className="py-2 text-right font-bold text-emerald-600">{formatNPR(p.amount_paid, currency)}</td>
                   </tr>
-                ))}
-            </tbody>
-          </table>
-        )}
-
-        {reportType === 'exam_results' && (
-          <table className="w-full text-left text-sm">
-            <thead>
-              <tr className="border-b border-slate-200 text-xs font-bold uppercase text-slate-500">
-                <th className="py-2">Exam</th>
-                <th className="py-2">Student</th>
-                <th className="py-2">Subject</th>
-                <th className="py-2 text-right">Marks</th>
-                <th className="py-2 text-right">Grade</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {results
-                .filter((r) => (classFilter === 'ALL' || r.class_id === classFilter) && (studentFilter === 'ALL' || r.student_id === studentFilter))
-                .map((r) => (
-                  <tr key={r.id}>
-                    <td className="py-2">{r.exam_name}</td>
-                    <td className="py-2 font-bold">{r.student_name}</td>
-                    <td className="py-2">{r.subject_name}</td>
-                    <td className="py-2 text-right">{r.marks_obtained ?? '-'}</td>
-                    <td className="py-2 text-right font-bold">{r.grade || '-'}</td>
-                  </tr>
-                ))}
+                ))
+              )}
             </tbody>
           </table>
         )}

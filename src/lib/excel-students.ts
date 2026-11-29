@@ -1,7 +1,7 @@
 import { readSheet, type CellValue } from 'read-excel-file/browser';
 import writeXlsxFile, { type SheetData } from 'write-excel-file/browser';
 import { adToBs, bsToAd, getTodayAD, getTodayBS } from './nepali-date';
-import type { SchoolClass } from '@/types/database';
+import type { DiscountType, SchoolClass } from '@/types/database';
 
 export interface ParsedStudentData {
   student_code: string;
@@ -21,6 +21,9 @@ export interface ParsedStudentData {
   contact_number: string;
   parent_email: string | null;
   occupation: string | null;
+  scholarship_name: string | null;
+  discount_type: DiscountType;
+  discount_value: number;
   notes: string | null;
 }
 
@@ -71,7 +74,6 @@ function parseFlexibleDateToAd(val: Cell, fallbackAd?: string): { ad: string | n
   const parts = raw.split('-').map((p) => parseInt(p, 10));
   if (parts.length === 3 && parts.every((n) => !Number.isNaN(n))) {
     let [p1, p2, p3] = parts;
-    // Handle DD-MM-YYYY
     if (p1 <= 32 && p3 >= 1990) {
       const tmp = p1;
       p1 = p3;
@@ -85,12 +87,10 @@ function parseFlexibleDateToAd(val: Cell, fallbackAd?: string): { ad: string | n
       return { ad: null, error: `Invalid date "${val}"` };
     }
 
-    // Bikram Sambat year range (e.g. 2060 BS - 2100 BS)
     if (year >= 2060 && year <= 2100) {
       return { ad: bsToAd(year, month, day) };
     }
 
-    // Gregorian AD year range
     if (year >= 1990 && year < 2060) {
       return {
         ad: `${year}-${String(month).padStart(2, '0')}-${String(Math.min(day, 31)).padStart(2, '0')}`,
@@ -207,6 +207,9 @@ export async function parseStudentSpreadsheetFile(
     phone: findCol(['contactnumber', 'phone', 'phonenumber', 'mobile', 'contact']),
     email: findCol(['email', 'parentemail', 'guardianemail']),
     occupation: findCol(['occupation', 'profession']),
+    scholarshipName: findCol(['scholarshipname', 'scholarship', 'concession', 'discountname']),
+    discountType: findCol(['discounttype', 'scholarshiptype']),
+    discountValue: findCol(['discountvalue', 'discountamount', 'discount', 'scholarshipvalue']),
     notes: findCol(['notes', 'remarks', 'note']),
   };
 
@@ -240,7 +243,6 @@ export async function parseStudentSpreadsheetFile(
       );
     }
 
-    // Student ID (auto-generate if empty)
     let studentCode = idx.code >= 0 ? cellToString(row[idx.code]) : '';
     if (!studentCode) {
       while (seenCodes.has(`MMS-${bsYear}-${String(nextSeq).padStart(4, '0')}`.toUpperCase())) {
@@ -253,7 +255,6 @@ export async function parseStudentSpreadsheetFile(
     }
     seenCodes.add(studentCode.toUpperCase());
 
-    // DOB
     const dobCell = idx.dob >= 0 ? row[idx.dob] : null;
     const dobParsed = parseFlexibleDateToAd(dobCell);
     if (dobParsed.error) {
@@ -262,24 +263,20 @@ export async function parseStudentSpreadsheetFile(
       errors.push('Date of Birth is required');
     }
 
-    // Admission date
     const admCell = idx.admission >= 0 ? row[idx.admission] : null;
     const admParsed = parseFlexibleDateToAd(admCell, todayAd);
     if (admParsed.error) {
       errors.push(`Admission Date: ${admParsed.error}`);
     }
 
-    // Gender
     const rawGender = (idx.gender >= 0 ? cellToString(row[idx.gender]) : '').toLowerCase();
     let gender: 'Male' | 'Female' | 'Other' = 'Female';
     if (rawGender === 'm' || rawGender === 'male' || rawGender === 'boy') gender = 'Male';
     else if (rawGender === 'f' || rawGender === 'female' || rawGender === 'girl') gender = 'Female';
     else if (rawGender === 'other') gender = 'Other';
 
-    // Address
     const address = (idx.address >= 0 ? cellToString(row[idx.address]) : '') || 'Kathmandu, Nepal';
 
-    // Parent / Guardian
     const fatherName = idx.father >= 0 ? cellToString(row[idx.father]) : '';
     const motherName = idx.mother >= 0 ? cellToString(row[idx.mother]) : '';
     const guardianRaw = idx.guardian >= 0 ? cellToString(row[idx.guardian]) : '';
@@ -295,6 +292,20 @@ export async function parseStudentSpreadsheetFile(
 
     const rollStr = idx.roll >= 0 ? cellToString(row[idx.roll]) : '';
     const rollNum = rollStr && !Number.isNaN(parseInt(rollStr, 10)) ? parseInt(rollStr, 10) : null;
+
+    // Scholarship / Discount parsing
+    const scholarshipName = idx.scholarshipName >= 0 ? cellToString(row[idx.scholarshipName]) : '';
+    const rawDiscType = (idx.discountType >= 0 ? cellToString(row[idx.discountType]) : '').toLowerCase();
+    const rawDiscVal = idx.discountValue >= 0 ? cellToString(row[idx.discountValue]) : '';
+    let discountValue = Number(rawDiscVal.replace(/[^0-9.]/g, '')) || 0;
+    let discountType: DiscountType = 'None';
+
+    if (rawDiscType.startsWith('p') || rawDiscVal.includes('%')) {
+      discountType = discountValue > 0 ? 'Percentage' : 'None';
+      if (discountValue > 100) discountValue = 100;
+    } else if (rawDiscType.startsWith('f') || rawDiscType.startsWith('rs') || discountValue > 0) {
+      discountType = discountValue > 0 ? 'Fixed' : 'None';
+    }
 
     const prevSchool = idx.prevSchool >= 0 ? cellToString(row[idx.prevSchool]) : '';
     const email = idx.email >= 0 ? cellToString(row[idx.email]) : '';
@@ -328,6 +339,9 @@ export async function parseStudentSpreadsheetFile(
             contact_number: contactNumber,
             parent_email: email || null,
             occupation: occupation || null,
+            scholarship_name: scholarshipName || null,
+            discount_type: discountType,
+            discount_value: discountValue,
             notes: notes || null,
           }
         : null,
@@ -354,6 +368,9 @@ export async function downloadStudentExcelTemplate() {
       { value: 'Email', fontWeight: 'bold' },
       { value: 'Occupation', fontWeight: 'bold' },
       { value: 'Previous School', fontWeight: 'bold' },
+      { value: 'Scholarship Name', fontWeight: 'bold' },
+      { value: 'Discount Type', fontWeight: 'bold' },
+      { value: 'Discount Value', fontWeight: 'bold' },
       { value: 'Student ID', fontWeight: 'bold' },
       { value: 'Notes', fontWeight: 'bold' },
     ],
@@ -372,8 +389,11 @@ export async function downloadStudentExcelTemplate() {
       { type: String, value: 'ramesh@example.com' },
       { type: String, value: 'Engineer' },
       { type: String, value: '' },
+      { type: String, value: 'Merit Scholarship' },
+      { type: String, value: 'Percentage' },
+      { type: Number, value: 25 },
       { type: String, value: '' },
-      { type: String, value: 'Leave Student ID blank to auto-generate' },
+      { type: String, value: '25% tuition scholarship' },
     ],
     [
       { type: String, value: 'Ananya Adhikari' },
@@ -390,15 +410,18 @@ export async function downloadStudentExcelTemplate() {
       { type: String, value: '' },
       { type: String, value: 'Teacher' },
       { type: String, value: 'Little Angels Daycare' },
+      { type: String, value: 'Sibling Discount' },
+      { type: String, value: 'Fixed' },
+      { type: Number, value: 500 },
       { type: String, value: '' },
-      { type: String, value: '' },
+      { type: String, value: 'Rs. 500 fixed monthly discount' },
     ],
   ];
 
   await writeXlsxFile(sheetData, {
     columns: [
       { width: 22 },
-      { width: 14 },
+      { width: 12 },
       { width: 10 },
       { width: 14 },
       { width: 18 },
@@ -411,8 +434,11 @@ export async function downloadStudentExcelTemplate() {
       { width: 22 },
       { width: 14 },
       { width: 20 },
+      { width: 20 },
+      { width: 14 },
+      { width: 14 },
       { width: 16 },
-      { width: 28 },
+      { width: 26 },
     ],
   }).toFile('mms-student-import-template.xlsx');
 }
@@ -430,6 +456,9 @@ export async function exportStudentsToExcel(
     guardian_name: string;
     contact_number: string;
     address: string;
+    scholarship_name: string;
+    discount_type: string;
+    discount_value: number;
     status: string;
   }[]
 ) {
@@ -445,6 +474,9 @@ export async function exportStudentsToExcel(
       { value: 'Guardian', fontWeight: 'bold' },
       { value: 'Contact Number', fontWeight: 'bold' },
       { value: 'Address', fontWeight: 'bold' },
+      { value: 'Scholarship', fontWeight: 'bold' },
+      { value: 'Discount Type', fontWeight: 'bold' },
+      { value: 'Discount Value', fontWeight: 'bold' },
       { value: 'Status', fontWeight: 'bold' },
     ],
     ...rows.map((r) => [
@@ -458,6 +490,9 @@ export async function exportStudentsToExcel(
       { type: String, value: r.guardian_name },
       { type: String, value: r.contact_number },
       { type: String, value: r.address },
+      { type: String, value: r.scholarship_name },
+      { type: String, value: r.discount_type },
+      { type: Number, value: r.discount_value },
       { type: String, value: r.status },
     ]),
   ];
@@ -474,6 +509,9 @@ export async function exportStudentsToExcel(
       { width: 20 },
       { width: 16 },
       { width: 22 },
+      { width: 18 },
+      { width: 14 },
+      { width: 14 },
       { width: 12 },
     ],
   }).toFile(filename);

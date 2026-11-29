@@ -1,24 +1,75 @@
 import { requireRole } from '@/lib/auth';
 import { createClient } from '@/lib/supabase/server';
 import { AppShell } from '@/components/layout/app-shell';
-import { FeesClient } from '@/components/fees/fees-client';
-import type { AcademicSession, FeeStructure, SchoolClass, SchoolSettings } from '@/types/database';
+import { FeesClient, type BillingStudent } from '@/components/fees/fees-client';
+import type {
+  AcademicSession,
+  DiscountType,
+  FeeStructure,
+  SchoolClass,
+  SchoolSettings,
+} from '@/types/database';
 
 export const dynamic = 'force-dynamic';
 
-export default async function FeesPage() {
-  const { user, schoolName } = await requireRole(['Administrator', 'Accountant']);
+export default async function FeesPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ tab?: string; studentId?: string }>;
+}) {
+  const { user, schoolName } = await requireRole(['Administrator', 'Principal', 'Accountant', 'Receptionist']);
+  const params = await searchParams;
   const supabase = await createClient();
 
-  const [{ data: classesData }, { data: sessionData }, { data: structData }, { data: invData }, { data: payData }, { data: settingsData }] =
-    await Promise.all([
-      supabase.from('classes').select('*').order('sort_order'),
-      supabase.from('academic_sessions').select('*').eq('is_current', true).maybeSingle(),
-      supabase.from('fee_structures').select('*'),
-      supabase.from('fee_invoices').select('*, students(student_code, full_name), classes(name)').order('created_at', { ascending: false }),
-      supabase.from('fee_payments').select('*, students(student_code, full_name)').order('created_at', { ascending: false }),
-      supabase.from('school_settings').select('*').limit(1).maybeSingle(),
-    ]);
+  const [
+    { data: classesData },
+    { data: sessionData },
+    { data: structData },
+    { data: studentsData },
+    { data: invData },
+    { data: payData },
+    { data: settingsData },
+  ] = await Promise.all([
+    supabase.from('classes').select('*').order('sort_order'),
+    supabase.from('academic_sessions').select('*').eq('is_current', true).maybeSingle(),
+    supabase.from('fee_structures').select('*'),
+    supabase
+      .from('students')
+      .select(`
+        id, student_code, full_name, status, scholarship_name, discount_type, discount_value,
+        enrollments(class_id, classes(name)),
+        student_parents(parents(guardian_name, contact_number))
+      `)
+      .eq('status', 'Active')
+      .order('student_code', { ascending: true }),
+    supabase
+      .from('fee_invoices')
+      .select('*, students(student_code, full_name), classes(name)')
+      .order('created_at', { ascending: false }),
+    supabase
+      .from('fee_payments')
+      .select('*, students(student_code, full_name), fee_invoices(invoice_number, billing_month_bs, billing_year_bs, total_amount, discount_amount, scholarship_label, tuition_amount, admission_amount, exam_amount, other_amount, balance_amount)')
+      .order('created_at', { ascending: false }),
+    supabase.from('school_settings').select('*').limit(1).maybeSingle(),
+  ]);
+
+  const students: BillingStudent[] = (studentsData || []).map((s) => {
+    const enr = Array.isArray(s.enrollments) ? s.enrollments[0] : null;
+    const sp = Array.isArray(s.student_parents) ? s.student_parents[0] : null;
+    const parent = sp?.parents as unknown as { guardian_name?: string; contact_number?: string } | null;
+    return {
+      id: s.id,
+      student_code: s.student_code,
+      full_name: s.full_name,
+      class_id: enr?.class_id || null,
+      class_name: (enr?.classes as unknown as { name?: string } | null)?.name || 'Unassigned',
+      guardian_name: parent?.guardian_name || '-',
+      contact_number: parent?.contact_number || '-',
+      scholarship_name: s.scholarship_name || null,
+      discount_type: (s.discount_type || 'None') as DiscountType,
+      discount_value: Number(s.discount_value || 0),
+    };
+  });
 
   const initialInvoices = (invData || []).map((i) => {
     const st = i.students as unknown as { student_code: string; full_name: string } | null;
@@ -29,27 +80,61 @@ export default async function FeesPage() {
       student_id: i.student_id,
       student_name: st?.full_name || '',
       student_code: st?.student_code || '',
+      class_id: i.class_id,
       class_name: cl?.name || '',
       billing_month_bs: i.billing_month_bs,
       billing_year_bs: i.billing_year_bs,
       due_date: i.due_date,
+      created_at: i.created_at,
+      tuition_amount: Number(i.tuition_amount),
+      admission_amount: Number(i.admission_amount),
+      exam_amount: Number(i.exam_amount),
+      other_amount: Number(i.other_amount),
+      discount_amount: Number(i.discount_amount),
+      scholarship_label: i.scholarship_label || null,
       total_amount: Number(i.total_amount),
       paid_amount: Number(i.paid_amount),
       balance_amount: Number(i.balance_amount),
       status: i.status,
+      remarks: i.remarks || null,
     };
   });
 
   const initialPayments = (payData || []).map((p) => {
     const st = p.students as unknown as { student_code: string; full_name: string } | null;
+    const inv = p.fee_invoices as unknown as {
+      invoice_number?: string;
+      billing_month_bs?: number;
+      billing_year_bs?: number;
+      total_amount?: number;
+      discount_amount?: number;
+      scholarship_label?: string | null;
+      tuition_amount?: number;
+      admission_amount?: number;
+      exam_amount?: number;
+      other_amount?: number;
+      balance_amount?: number;
+    } | null;
     return {
       id: p.id,
       receipt_number: p.receipt_number,
       invoice_id: p.invoice_id,
+      invoice_number: inv?.invoice_number || '-',
+      billing_month_bs: inv?.billing_month_bs || null,
+      billing_year_bs: inv?.billing_year_bs || null,
+      tuition_amount: Number(inv?.tuition_amount || 0),
+      admission_amount: Number(inv?.admission_amount || 0),
+      exam_amount: Number(inv?.exam_amount || 0),
+      other_amount: Number(inv?.other_amount || 0),
+      discount_amount: Number(inv?.discount_amount || 0),
+      scholarship_label: inv?.scholarship_label || null,
+      invoice_total: Number(inv?.total_amount || 0),
+      invoice_balance: Number(inv?.balance_amount || 0),
       student_id: p.student_id,
       student_name: st?.full_name || '',
       student_code: st?.student_code || '',
       payment_date: p.payment_date,
+      created_at: p.created_at,
       amount_paid: Number(p.amount_paid),
       payment_method: p.payment_method,
       reference_number: p.reference_number,
@@ -57,16 +142,25 @@ export default async function FeesPage() {
     };
   });
 
+  const validTabs = ['ledger', 'invoices', 'payments', 'structures'] as const;
+  const initialTab = validTabs.includes(params.tab as (typeof validTabs)[number])
+    ? (params.tab as (typeof validTabs)[number])
+    : 'ledger';
+
   return (
     <AppShell user={user!} schoolName={schoolName}>
       <FeesClient
         classes={(classesData || []) as SchoolClass[]}
         currentSession={(sessionData as AcademicSession) || null}
         initialStructures={(structData || []) as FeeStructure[]}
+        students={students}
         initialInvoices={initialInvoices}
         initialPayments={initialPayments}
         settings={(settingsData as SchoolSettings) || null}
         userId={user!.id}
+        userRole={user!.role}
+        initialTab={initialTab}
+        initialStudentId={params.studentId || ''}
       />
     </AppShell>
   );

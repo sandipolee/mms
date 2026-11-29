@@ -31,7 +31,7 @@ export function ClassesClient({
   userRole: UserRole;
 }) {
   const supabase = createClient();
-  const isAdmin = userRole === 'Administrator';
+  const isAdmin = ['Administrator', 'Principal'].includes(userRole);
 
   const [classes, setClasses] = useState<ClassWithCount[]>(initialClasses);
   const [sessions, setSessions] = useState<AcademicSession[]>(initialSessions);

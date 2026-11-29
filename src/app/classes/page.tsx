@@ -7,14 +7,20 @@ import type { AcademicSession, UserProfile } from '@/types/database';
 export const dynamic = 'force-dynamic';
 
 export default async function ClassesPage() {
-  const { user, schoolName } = await requireRole(['Administrator', 'Teacher']);
+  const { user, schoolName } = await requireRole([
+    'Administrator',
+    'Principal',
+    'Coordinator',
+    'Receptionist',
+    'Teacher',
+  ]);
   const supabase = await createClient();
 
   const [{ data: clsData }, { data: sesData }, { data: enrData }, { data: teachersData }] = await Promise.all([
     supabase.from('classes').select('*, class_teacher:users(id, full_name)').order('sort_order'),
     supabase.from('academic_sessions').select('*').order('start_date', { ascending: false }),
     supabase.from('enrollments').select('class_id, roll_number, students(id, student_code, full_name)').eq('status', 'Enrolled'),
-    supabase.from('users').select('*').in('role', ['Administrator', 'Teacher']).eq('is_active', true),
+    supabase.from('users').select('*').eq('is_active', true).order('full_name'),
   ]);
 
   const initialClasses = (clsData || []).map((c) => {
