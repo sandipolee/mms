@@ -28,7 +28,40 @@ import { Button } from '@/components/ui/button';
 import { Select, Input } from '@/components/ui/input';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
+import {
+  TableColumnToggle,
+  useTableCustomization,
+  type ColumnDef,
+} from '@/components/ui/table-column-toggle';
 import type { AcademicSession, DiscountType, SchoolClass } from '@/types/database';
+
+const REP_STUDENT_COLUMNS: ColumnDef[] = [
+  { key: 'student_code', label: 'Student ID', defaultVisible: false },
+  { key: 'student', label: 'Student Name', defaultVisible: true },
+  { key: 'class', label: 'Class', defaultVisible: true },
+  { key: 'admission', label: 'Admission (BS)', defaultVisible: true },
+  { key: 'scholarship', label: 'Scholarship / Discount', defaultVisible: true },
+  { key: 'status', label: 'Status', defaultVisible: true },
+];
+
+const REP_OUTSTANDING_COLUMNS: ColumnDef[] = [
+  { key: 'invoice_number', label: 'Invoice ID', defaultVisible: false },
+  { key: 'student', label: 'Student', defaultVisible: true },
+  { key: 'class', label: 'Class', defaultVisible: true },
+  { key: 'month', label: 'BS Month', defaultVisible: true },
+  { key: 'discount', label: 'Discount', defaultVisible: true },
+  { key: 'total', label: 'Net Total', defaultVisible: true },
+  { key: 'paid', label: 'Paid', defaultVisible: true },
+  { key: 'balance', label: 'Balance', defaultVisible: true },
+];
+
+const REP_PAYMENT_COLUMNS: ColumnDef[] = [
+  { key: 'receipt_number', label: 'Receipt ID', defaultVisible: false },
+  { key: 'student', label: 'Student', defaultVisible: true },
+  { key: 'date', label: 'Date (BS)', defaultVisible: true },
+  { key: 'method', label: 'Method', defaultVisible: true },
+  { key: 'amount', label: 'Amount Collected', defaultVisible: true },
+];
 
 type ReportType =
   | 'students_by_class'
@@ -99,6 +132,10 @@ export function ReportsClient({
   const [studentFilter, setStudentFilter] = useState('ALL');
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
+
+  const repStudentTable = useTableCustomization('mms_cols_rep_students', REP_STUDENT_COLUMNS);
+  const repOutstandingTable = useTableCustomization('mms_cols_rep_outstanding', REP_OUTSTANDING_COLUMNS);
+  const repPaymentTable = useTableCustomization('mms_cols_rep_payments', REP_PAYMENT_COLUMNS);
 
   const studentClassMap = useMemo(() => {
     const m = new Map<string, string | null>();
@@ -324,6 +361,13 @@ export function ReportsClient({
   }
 
   const activeCard = selectorCards.find((c) => c.id === reportType)!;
+  const activeTable = isStudentReport ? repStudentTable : isOutstanding ? repOutstandingTable : repPaymentTable;
+  const outstandingLeadingCount = ['invoice_number', 'student', 'class', 'month'].filter((k) =>
+    repOutstandingTable.isVisible(k)
+  ).length;
+  const paymentLeadingCount = ['receipt_number', 'student', 'date', 'method'].filter((k) =>
+    repPaymentTable.isVisible(k)
+  ).length;
 
   return (
     <div className="space-y-6">
@@ -458,11 +502,14 @@ export function ReportsClient({
               {activeCard.title} Report
             </p>
           </div>
-          <div className="text-right text-xs text-slate-500">
-            <p>Generated: {todayBs.readable} BS</p>
-            <p>
-              Class: {classFilter === 'ALL' ? 'All' : classes.find((c) => c.id === classFilter)?.name}
-            </p>
+          <div className="flex items-center gap-3">
+            <div className="text-right text-xs text-slate-500">
+              <p>Generated: {todayBs.readable} BS</p>
+              <p>
+                Class: {classFilter === 'ALL' ? 'All' : classes.find((c) => c.id === classFilter)?.name}
+              </p>
+            </div>
+            <TableColumnToggle {...activeTable} className="no-print" />
           </div>
         </div>
 
@@ -471,35 +518,55 @@ export function ReportsClient({
             <table className="w-full text-left text-sm">
               <thead>
                 <tr className="border-b border-slate-200 text-xs font-bold uppercase text-slate-500">
-                  <th className="py-2.5">ID</th>
-                  <th className="py-2.5">Student Name</th>
-                  <th className="py-2.5">Class</th>
-                  <th className="py-2.5">Admission (BS)</th>
-                  <th className="py-2.5">Scholarship / Discount</th>
-                  <th className="py-2.5">Status</th>
+                  {repStudentTable.isVisible('student_code') && <th className={repStudentTable.cellPadClass}>ID</th>}
+                  {repStudentTable.isVisible('student') && <th className={repStudentTable.cellPadClass}>Student Name</th>}
+                  {repStudentTable.isVisible('class') && <th className={repStudentTable.cellPadClass}>Class</th>}
+                  {repStudentTable.isVisible('admission') && <th className={repStudentTable.cellPadClass}>Admission (BS)</th>}
+                  {repStudentTable.isVisible('scholarship') && <th className={repStudentTable.cellPadClass}>Scholarship / Discount</th>}
+                  {repStudentTable.isVisible('status') && <th className={repStudentTable.cellPadClass}>Status</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                 {filteredStudents.length === 0 ? (
-                  <tr><td colSpan={6} className="py-8 text-center text-slate-400">No matching records.</td></tr>
+                  <tr>
+                    <td colSpan={Math.max(1, repStudentTable.visibleCount)} className="py-8 text-center text-slate-400">
+                      No matching records.
+                    </td>
+                  </tr>
                 ) : (
                   filteredStudents.map((s) => (
                     <tr key={s.id}>
-                      <td className="py-2.5 font-semibold text-indigo-600 dark:text-indigo-400">{s.student_code}</td>
-                      <td className="py-2.5 font-bold">{s.full_name}</td>
-                      <td className="py-2.5">{s.class_name}</td>
-                      <td className="py-2.5">{adToBs(s.admission_date_ad).readable} BS</td>
-                      <td className="py-2.5">
-                        {s.discount_type !== 'None' && s.discount_value > 0 ? (
-                          <Badge variant="warning">
-                            {s.discount_type === 'Percentage' ? `${s.discount_value}%` : formatNPR(s.discount_value, currency)}{' '}
-                            • {s.scholarship_name || 'Discount'}
-                          </Badge>
-                        ) : (
-                          <span className="text-xs text-slate-400">Standard</span>
-                        )}
-                      </td>
-                      <td className="py-2.5"><Badge variant={s.status === 'Active' ? 'success' : 'secondary'}>{s.status}</Badge></td>
+                      {repStudentTable.isVisible('student_code') && (
+                        <td className={`${repStudentTable.cellPadClass} font-mono text-[11px] text-slate-400`}>
+                          {s.student_code}
+                        </td>
+                      )}
+                      {repStudentTable.isVisible('student') && (
+                        <td className={`${repStudentTable.cellPadClass} font-bold`}>{s.full_name}</td>
+                      )}
+                      {repStudentTable.isVisible('class') && (
+                        <td className={repStudentTable.cellPadClass}>{s.class_name}</td>
+                      )}
+                      {repStudentTable.isVisible('admission') && (
+                        <td className={repStudentTable.cellPadClass}>{adToBs(s.admission_date_ad).readable} BS</td>
+                      )}
+                      {repStudentTable.isVisible('scholarship') && (
+                        <td className={repStudentTable.cellPadClass}>
+                          {s.discount_type !== 'None' && s.discount_value > 0 ? (
+                            <Badge variant="warning">
+                              {s.discount_type === 'Percentage' ? `${s.discount_value}%` : formatNPR(s.discount_value, currency)}{' '}
+                              • {s.scholarship_name || 'Discount'}
+                            </Badge>
+                          ) : (
+                            <span className="text-xs text-slate-400">Standard</span>
+                          )}
+                        </td>
+                      )}
+                      {repStudentTable.isVisible('status') && (
+                        <td className={repStudentTable.cellPadClass}>
+                          <Badge variant={s.status === 'Active' ? 'success' : 'secondary'}>{s.status}</Badge>
+                        </td>
+                      )}
                     </tr>
                   ))
                 )}
@@ -513,32 +580,54 @@ export function ReportsClient({
             <table className="w-full text-left text-sm">
               <thead>
                 <tr className="border-b border-slate-200 text-xs font-bold uppercase text-slate-500">
-                  <th className="py-2.5">Invoice</th>
-                  <th className="py-2.5">Student</th>
-                  <th className="py-2.5">Class</th>
-                  <th className="py-2.5">BS Month</th>
-                  <th className="py-2.5 text-right">Discount</th>
-                  <th className="py-2.5 text-right">Net Total</th>
-                  <th className="py-2.5 text-right">Paid</th>
-                  <th className="py-2.5 text-right">Balance</th>
+                  {repOutstandingTable.isVisible('invoice_number') && <th className={repOutstandingTable.cellPadClass}>Invoice ID</th>}
+                  {repOutstandingTable.isVisible('student') && <th className={repOutstandingTable.cellPadClass}>Student</th>}
+                  {repOutstandingTable.isVisible('class') && <th className={repOutstandingTable.cellPadClass}>Class</th>}
+                  {repOutstandingTable.isVisible('month') && <th className={repOutstandingTable.cellPadClass}>BS Month</th>}
+                  {repOutstandingTable.isVisible('discount') && <th className={`${repOutstandingTable.cellPadClass} text-right`}>Discount</th>}
+                  {repOutstandingTable.isVisible('total') && <th className={`${repOutstandingTable.cellPadClass} text-right`}>Net Total</th>}
+                  {repOutstandingTable.isVisible('paid') && <th className={`${repOutstandingTable.cellPadClass} text-right`}>Paid</th>}
+                  {repOutstandingTable.isVisible('balance') && <th className={`${repOutstandingTable.cellPadClass} text-right`}>Balance</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                 {filteredInvoices.length === 0 ? (
-                  <tr><td colSpan={8} className="py-8 text-center text-slate-400">No outstanding invoices.</td></tr>
+                  <tr>
+                    <td colSpan={Math.max(1, repOutstandingTable.visibleCount)} className="py-8 text-center text-slate-400">
+                      No outstanding invoices.
+                    </td>
+                  </tr>
                 ) : (
                   filteredInvoices.map((i) => (
                     <tr key={i.id}>
-                      <td className="py-2.5 font-semibold">{i.invoice_number}</td>
-                      <td className="py-2.5 font-bold">{i.student_name}</td>
-                      <td className="py-2.5">{i.class_name}</td>
-                      <td className="py-2.5">{getBSMonthName(i.billing_month_bs)} {i.billing_year_bs}</td>
-                      <td className="py-2.5 text-right text-amber-600">
-                        {i.discount_amount > 0 ? formatNPR(i.discount_amount, currency) : '-'}
-                      </td>
-                      <td className="py-2.5 text-right">{formatNPR(i.total_amount, currency)}</td>
-                      <td className="py-2.5 text-right text-emerald-600">{formatNPR(i.paid_amount, currency)}</td>
-                      <td className="py-2.5 text-right font-bold text-rose-600">{formatNPR(i.balance_amount, currency)}</td>
+                      {repOutstandingTable.isVisible('invoice_number') && (
+                        <td className={`${repOutstandingTable.cellPadClass} font-mono text-[11px] text-slate-400`}>
+                          {i.invoice_number}
+                        </td>
+                      )}
+                      {repOutstandingTable.isVisible('student') && (
+                        <td className={`${repOutstandingTable.cellPadClass} font-bold`}>{i.student_name}</td>
+                      )}
+                      {repOutstandingTable.isVisible('class') && (
+                        <td className={repOutstandingTable.cellPadClass}>{i.class_name}</td>
+                      )}
+                      {repOutstandingTable.isVisible('month') && (
+                        <td className={repOutstandingTable.cellPadClass}>{getBSMonthName(i.billing_month_bs)} {i.billing_year_bs}</td>
+                      )}
+                      {repOutstandingTable.isVisible('discount') && (
+                        <td className={`${repOutstandingTable.cellPadClass} text-right text-amber-600`}>
+                          {i.discount_amount > 0 ? formatNPR(i.discount_amount, currency) : '-'}
+                        </td>
+                      )}
+                      {repOutstandingTable.isVisible('total') && (
+                        <td className={`${repOutstandingTable.cellPadClass} text-right`}>{formatNPR(i.total_amount, currency)}</td>
+                      )}
+                      {repOutstandingTable.isVisible('paid') && (
+                        <td className={`${repOutstandingTable.cellPadClass} text-right text-emerald-600`}>{formatNPR(i.paid_amount, currency)}</td>
+                      )}
+                      {repOutstandingTable.isVisible('balance') && (
+                        <td className={`${repOutstandingTable.cellPadClass} text-right font-bold text-rose-600`}>{formatNPR(i.balance_amount, currency)}</td>
+                      )}
                     </tr>
                   ))
                 )}
@@ -546,19 +635,29 @@ export function ReportsClient({
               {filteredInvoices.length > 0 && (
                 <tfoot>
                   <tr className="border-t-2 border-slate-800 font-extrabold dark:border-slate-600">
-                    <td colSpan={4} className="py-2.5">Totals</td>
-                    <td className="py-2.5 text-right text-amber-600">
-                      {formatNPR(filteredInvoices.reduce((s, i) => s + i.discount_amount, 0), currency)}
-                    </td>
-                    <td className="py-2.5 text-right">
-                      {formatNPR(filteredInvoices.reduce((s, i) => s + i.total_amount, 0), currency)}
-                    </td>
-                    <td className="py-2.5 text-right text-emerald-600">
-                      {formatNPR(filteredInvoices.reduce((s, i) => s + i.paid_amount, 0), currency)}
-                    </td>
-                    <td className="py-2.5 text-right text-rose-600">
-                      {formatNPR(filteredInvoices.reduce((s, i) => s + i.balance_amount, 0), currency)}
-                    </td>
+                    {outstandingLeadingCount > 0 && (
+                      <td colSpan={outstandingLeadingCount} className={repOutstandingTable.cellPadClass}>Totals</td>
+                    )}
+                    {repOutstandingTable.isVisible('discount') && (
+                      <td className={`${repOutstandingTable.cellPadClass} text-right text-amber-600`}>
+                        {formatNPR(filteredInvoices.reduce((s, i) => s + i.discount_amount, 0), currency)}
+                      </td>
+                    )}
+                    {repOutstandingTable.isVisible('total') && (
+                      <td className={`${repOutstandingTable.cellPadClass} text-right`}>
+                        {formatNPR(filteredInvoices.reduce((s, i) => s + i.total_amount, 0), currency)}
+                      </td>
+                    )}
+                    {repOutstandingTable.isVisible('paid') && (
+                      <td className={`${repOutstandingTable.cellPadClass} text-right text-emerald-600`}>
+                        {formatNPR(filteredInvoices.reduce((s, i) => s + i.paid_amount, 0), currency)}
+                      </td>
+                    )}
+                    {repOutstandingTable.isVisible('balance') && (
+                      <td className={`${repOutstandingTable.cellPadClass} text-right text-rose-600`}>
+                        {formatNPR(filteredInvoices.reduce((s, i) => s + i.balance_amount, 0), currency)}
+                      </td>
+                    )}
                   </tr>
                 </tfoot>
               )}
@@ -571,24 +670,38 @@ export function ReportsClient({
             <table className="w-full text-left text-sm">
               <thead>
                 <tr className="border-b border-slate-200 text-xs font-bold uppercase text-slate-500">
-                  <th className="py-2.5">Receipt</th>
-                  <th className="py-2.5">Student</th>
-                  <th className="py-2.5">Date (BS)</th>
-                  <th className="py-2.5">Method</th>
-                  <th className="py-2.5 text-right">Amount Collected</th>
+                  {repPaymentTable.isVisible('receipt_number') && <th className={repPaymentTable.cellPadClass}>Receipt ID</th>}
+                  {repPaymentTable.isVisible('student') && <th className={repPaymentTable.cellPadClass}>Student</th>}
+                  {repPaymentTable.isVisible('date') && <th className={repPaymentTable.cellPadClass}>Date (BS)</th>}
+                  {repPaymentTable.isVisible('method') && <th className={repPaymentTable.cellPadClass}>Method</th>}
+                  {repPaymentTable.isVisible('amount') && <th className={`${repPaymentTable.cellPadClass} text-right`}>Amount Collected</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                 {filteredPayments.length === 0 ? (
-                  <tr><td colSpan={5} className="py-8 text-center text-slate-400">No payments found.</td></tr>
+                  <tr>
+                    <td colSpan={Math.max(1, repPaymentTable.visibleCount)} className="py-8 text-center text-slate-400">
+                      No payments found.
+                    </td>
+                  </tr>
                 ) : (
                   filteredPayments.map((p) => (
                     <tr key={p.id}>
-                      <td className="py-2.5 font-semibold text-indigo-600 dark:text-indigo-400">{p.receipt_number}</td>
-                      <td className="py-2.5 font-bold">{p.student_name}</td>
-                      <td className="py-2.5">{adToBs(p.payment_date).readable} BS</td>
-                      <td className="py-2.5"><Badge variant="secondary">{p.payment_method}</Badge></td>
-                      <td className="py-2.5 text-right font-bold text-emerald-600">{formatNPR(p.amount_paid, currency)}</td>
+                      {repPaymentTable.isVisible('receipt_number') && (
+                        <td className={`${repPaymentTable.cellPadClass} font-mono text-[11px] text-slate-400`}>{p.receipt_number}</td>
+                      )}
+                      {repPaymentTable.isVisible('student') && (
+                        <td className={`${repPaymentTable.cellPadClass} font-bold`}>{p.student_name}</td>
+                      )}
+                      {repPaymentTable.isVisible('date') && (
+                        <td className={repPaymentTable.cellPadClass}>{adToBs(p.payment_date).readable} BS</td>
+                      )}
+                      {repPaymentTable.isVisible('method') && (
+                        <td className={repPaymentTable.cellPadClass}><Badge variant="secondary">{p.payment_method}</Badge></td>
+                      )}
+                      {repPaymentTable.isVisible('amount') && (
+                        <td className={`${repPaymentTable.cellPadClass} text-right font-bold text-emerald-600`}>{formatNPR(p.amount_paid, currency)}</td>
+                      )}
                     </tr>
                   ))
                 )}
@@ -596,10 +709,16 @@ export function ReportsClient({
               {filteredPayments.length > 0 && (
                 <tfoot>
                   <tr className="border-t-2 border-slate-800 font-extrabold dark:border-slate-600">
-                    <td colSpan={4} className="py-2.5">Total Collected ({filteredPayments.length} receipts)</td>
-                    <td className="py-2.5 text-right text-emerald-600">
-                      {formatNPR(filteredPayments.reduce((s, p) => s + p.amount_paid, 0), currency)}
-                    </td>
+                    {paymentLeadingCount > 0 && (
+                      <td colSpan={paymentLeadingCount} className={repPaymentTable.cellPadClass}>
+                        Total Collected ({filteredPayments.length} receipts)
+                      </td>
+                    )}
+                    {repPaymentTable.isVisible('amount') && (
+                      <td className={`${repPaymentTable.cellPadClass} text-right text-emerald-600`}>
+                        {formatNPR(filteredPayments.reduce((s, p) => s + p.amount_paid, 0), currency)}
+                      </td>
+                    )}
                   </tr>
                 </tfoot>
               )}

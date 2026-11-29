@@ -33,7 +33,24 @@ import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Dialog } from '@/components/ui/dialog';
 import { BSDatePicker } from '@/components/ui/bs-date-picker';
+import {
+  TableColumnToggle,
+  useTableCustomization,
+  type ColumnDef,
+} from '@/components/ui/table-column-toggle';
 import type { AcademicSession, DiscountType, SchoolClass, UserRole } from '@/types/database';
+
+const STUDENT_TABLE_COLUMNS: ColumnDef[] = [
+  { key: 'student_code', label: 'Student ID', defaultVisible: false },
+  { key: 'student', label: 'Student Name', defaultVisible: true },
+  { key: 'class', label: 'Class', defaultVisible: true },
+  { key: 'scholarship', label: 'Scholarship / Discount', defaultVisible: true },
+  { key: 'guardian', label: 'Guardian & Contact', defaultVisible: true },
+  { key: 'dob', label: 'DOB (BS)', defaultVisible: false },
+  { key: 'address', label: 'Address', defaultVisible: false },
+  { key: 'status', label: 'Status', defaultVisible: true },
+  { key: 'actions', label: 'Actions', defaultVisible: true },
+];
 
 export interface EnrichedStudent {
   id: string;
@@ -106,6 +123,7 @@ export function StudentsClient({
   const [sortBy, setSortBy] = useState<'name' | 'code' | 'date'>('code');
   const [page, setPage] = useState(1);
   const pageSize = 10;
+  const studentTable = useTableCustomization('mms_cols_students', STUDENT_TABLE_COLUMNS);
 
   const [formOpen, setFormOpen] = useState(false);
   const [excelImportOpen, setExcelImportOpen] = useState(false);
@@ -615,24 +633,35 @@ export function StudentsClient({
 
       {/* Table */}
       <Card className="overflow-hidden">
+        <div className="flex items-center justify-between border-b border-slate-100 px-4 py-2.5 dark:border-slate-800">
+          <span className="text-xs font-semibold text-slate-500">
+            {filtered.length} student{filtered.length === 1 ? '' : 's'}
+          </span>
+          <TableColumnToggle {...studentTable} />
+        </div>
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-bold uppercase tracking-wider text-slate-500 dark:border-slate-800 dark:bg-slate-800/50">
-                {canEdit && <th className="w-10 px-4 py-3.5"></th>}
-                <th className="px-4 py-3.5">Student ID</th>
-                <th className="px-4 py-3.5">Student</th>
-                <th className="px-4 py-3.5">Class</th>
-                <th className="px-4 py-3.5">Scholarship / Discount</th>
-                <th className="px-4 py-3.5">Guardian &amp; Contact</th>
-                <th className="px-4 py-3.5">Status</th>
-                <th className="px-4 py-3.5 text-right">Actions</th>
+                {canEdit && <th className={`w-10 ${studentTable.cellPadClass}`}></th>}
+                {studentTable.isVisible('student_code') && <th className={studentTable.cellPadClass}>Student ID</th>}
+                {studentTable.isVisible('student') && <th className={studentTable.cellPadClass}>Student</th>}
+                {studentTable.isVisible('class') && <th className={studentTable.cellPadClass}>Class</th>}
+                {studentTable.isVisible('scholarship') && <th className={studentTable.cellPadClass}>Scholarship / Discount</th>}
+                {studentTable.isVisible('guardian') && <th className={studentTable.cellPadClass}>Guardian &amp; Contact</th>}
+                {studentTable.isVisible('dob') && <th className={studentTable.cellPadClass}>DOB (BS)</th>}
+                {studentTable.isVisible('address') && <th className={studentTable.cellPadClass}>Address</th>}
+                {studentTable.isVisible('status') && <th className={studentTable.cellPadClass}>Status</th>}
+                {studentTable.isVisible('actions') && <th className={`${studentTable.cellPadClass} text-right`}>Actions</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {paginated.length === 0 ? (
                 <tr>
-                  <td colSpan={canEdit ? 8 : 7} className="px-4 py-10 text-center text-slate-400">
+                  <td
+                    colSpan={(canEdit ? 1 : 0) + Math.max(1, studentTable.visibleCount)}
+                    className="px-4 py-10 text-center text-slate-400"
+                  >
                     No students found.
                   </td>
                 </tr>
@@ -642,7 +671,7 @@ export function StudentsClient({
                   return (
                     <tr key={s.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40">
                       {canEdit && (
-                        <td className="px-4 py-3">
+                        <td className={studentTable.cellPadClass}>
                           <input
                             type="checkbox"
                             checked={selectedIds.includes(s.id)}
@@ -655,67 +684,91 @@ export function StudentsClient({
                           />
                         </td>
                       )}
-                      <td className="px-4 py-3 font-bold text-indigo-600 dark:text-indigo-400">
-                        {s.student_code}
-                      </td>
-                      <td className="px-4 py-3">
-                        <div className="font-bold">{s.full_name}</div>
-                        <div className="text-xs text-slate-500">
-                          {s.gender} {s.roll_number ? `• Roll #${s.roll_number}` : ''} • DOB {adToBs(s.dob_ad).readable} BS
-                        </div>
-                      </td>
-                      <td className="px-4 py-3">
-                        <Badge>{s.class_name}</Badge>
-                      </td>
-                      <td className="px-4 py-3">
-                        {discLabel ? (
-                          <Badge variant="warning">
-                            <Award className="mr-1 h-3 w-3" />
-                            {discLabel}
-                          </Badge>
-                        ) : (
-                          <span className="text-xs text-slate-400">Standard Fee</span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3">
-                        <div className="font-medium">{s.guardian_name}</div>
-                        <div className="text-xs text-slate-500">{s.contact_number}</div>
-                      </td>
-                      <td className="px-4 py-3">
-                        <Badge variant={s.status === 'Active' ? 'success' : 'secondary'}>{s.status}</Badge>
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        <div className="flex items-center justify-end gap-1">
-                          {canAccessLedger && (
-                            <Link
-                              href={`/fees?tab=ledger&studentId=${s.id}`}
-                              title="Open Student Ledger"
-                              className="inline-flex items-center gap-1 rounded-lg bg-indigo-50 px-2.5 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:text-indigo-300"
-                            >
-                              <BookOpenCheck className="h-3.5 w-3.5" />
-                              Ledger
-                            </Link>
+                      {studentTable.isVisible('student_code') && (
+                        <td className={`${studentTable.cellPadClass} font-mono text-[11px] text-slate-400`}>
+                          {s.student_code}
+                        </td>
+                      )}
+                      {studentTable.isVisible('student') && (
+                        <td className={studentTable.cellPadClass}>
+                          <div className="font-bold">{s.full_name}</div>
+                          <div className="text-xs text-slate-500">
+                            {s.gender} {s.roll_number ? `• Roll #${s.roll_number}` : ''} • DOB {adToBs(s.dob_ad).readable} BS
+                          </div>
+                        </td>
+                      )}
+                      {studentTable.isVisible('class') && (
+                        <td className={studentTable.cellPadClass}>
+                          <Badge>{s.class_name}</Badge>
+                        </td>
+                      )}
+                      {studentTable.isVisible('scholarship') && (
+                        <td className={studentTable.cellPadClass}>
+                          {discLabel ? (
+                            <Badge variant="warning">
+                              <Award className="mr-1 h-3 w-3" />
+                              {discLabel}
+                            </Badge>
+                          ) : (
+                            <span className="text-xs text-slate-400">Standard Fee</span>
                           )}
-                          <Button variant="ghost" size="icon" onClick={() => setProfileStudent(s)} title="View / Print Profile">
-                            <Eye className="h-4 w-4" />
-                          </Button>
-                          {canEdit && (
-                            <>
-                              <Button variant="ghost" size="icon" onClick={() => openEdit(s)} title="Edit Student">
-                                <Edit2 className="h-4 w-4" />
-                              </Button>
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                onClick={() => handleStatusChange(s, 'Transferred')}
-                                title="Transfer / Deactivate"
+                        </td>
+                      )}
+                      {studentTable.isVisible('guardian') && (
+                        <td className={studentTable.cellPadClass}>
+                          <div className="font-medium">{s.guardian_name}</div>
+                          <div className="text-xs text-slate-500">{s.contact_number}</div>
+                        </td>
+                      )}
+                      {studentTable.isVisible('dob') && (
+                        <td className={`${studentTable.cellPadClass} text-xs text-slate-600 dark:text-slate-300`}>
+                          {adToBs(s.dob_ad).readable} BS
+                        </td>
+                      )}
+                      {studentTable.isVisible('address') && (
+                        <td className={`${studentTable.cellPadClass} text-xs text-slate-600 dark:text-slate-300`}>
+                          {s.address}
+                        </td>
+                      )}
+                      {studentTable.isVisible('status') && (
+                        <td className={studentTable.cellPadClass}>
+                          <Badge variant={s.status === 'Active' ? 'success' : 'secondary'}>{s.status}</Badge>
+                        </td>
+                      )}
+                      {studentTable.isVisible('actions') && (
+                        <td className={`${studentTable.cellPadClass} text-right`}>
+                          <div className="flex items-center justify-end gap-1">
+                            {canAccessLedger && (
+                              <Link
+                                href={`/fees?tab=ledger&studentId=${s.id}`}
+                                title="Open Student Ledger"
+                                className="inline-flex items-center gap-1 rounded-lg bg-indigo-50 px-2.5 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:text-indigo-300"
                               >
-                                <UserX className="h-4 w-4 text-rose-500" />
-                              </Button>
-                            </>
-                          )}
-                        </div>
-                      </td>
+                                <BookOpenCheck className="h-3.5 w-3.5" />
+                                Ledger
+                              </Link>
+                            )}
+                            <Button variant="ghost" size="icon" onClick={() => setProfileStudent(s)} title="View / Print Profile">
+                              <Eye className="h-4 w-4" />
+                            </Button>
+                            {canEdit && (
+                              <>
+                                <Button variant="ghost" size="icon" onClick={() => openEdit(s)} title="Edit Student">
+                                  <Edit2 className="h-4 w-4" />
+                                </Button>
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  onClick={() => handleStatusChange(s, 'Transferred')}
+                                  title="Transfer / Deactivate"
+                                >
+                                  <UserX className="h-4 w-4 text-rose-500" />
+                                </Button>
+                              </>
+                            )}
+                          </div>
+                        </td>
+                      )}
                     </tr>
                   );
                 })

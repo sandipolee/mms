@@ -26,6 +26,11 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Badge } from '@/components/ui/badge';
 import { Dialog } from '@/components/ui/dialog';
 import { BSDatePicker } from '@/components/ui/bs-date-picker';
+import {
+  TableColumnToggle,
+  useTableCustomization,
+  type ColumnDef,
+} from '@/components/ui/table-column-toggle';
 import type {
   AcademicSession,
   DiscountType,
@@ -34,6 +39,41 @@ import type {
   SchoolSettings,
   UserRole,
 } from '@/types/database';
+
+const LEDGER_COLUMNS: ColumnDef[] = [
+  { key: 'date', label: 'Date (BS)', defaultVisible: true },
+  { key: 'type', label: 'Type', defaultVisible: true },
+  { key: 'ref', label: 'Ref / ID', defaultVisible: false },
+  { key: 'particulars', label: 'Particulars', defaultVisible: true },
+  { key: 'gross', label: 'Gross', defaultVisible: true },
+  { key: 'discount', label: 'Discount', defaultVisible: true },
+  { key: 'debit', label: 'Debit (Dr)', defaultVisible: true },
+  { key: 'credit', label: 'Credit (Cr)', defaultVisible: true },
+  { key: 'balance', label: 'Balance', defaultVisible: true },
+  { key: 'actions', label: 'Actions', defaultVisible: true },
+];
+
+const INVOICE_COLUMNS: ColumnDef[] = [
+  { key: 'invoice_number', label: 'Invoice ID', defaultVisible: false },
+  { key: 'student', label: 'Student', defaultVisible: true },
+  { key: 'month', label: 'BS Month', defaultVisible: true },
+  { key: 'discount', label: 'Discount', defaultVisible: true },
+  { key: 'total', label: 'Net Total', defaultVisible: true },
+  { key: 'paid', label: 'Paid', defaultVisible: true },
+  { key: 'balance', label: 'Balance', defaultVisible: true },
+  { key: 'status', label: 'Status', defaultVisible: true },
+  { key: 'actions', label: 'Actions', defaultVisible: true },
+];
+
+const RECEIPT_COLUMNS: ColumnDef[] = [
+  { key: 'receipt_number', label: 'Receipt ID', defaultVisible: false },
+  { key: 'date', label: 'Date (BS)', defaultVisible: true },
+  { key: 'student', label: 'Student', defaultVisible: true },
+  { key: 'invoice_number', label: 'Invoice ID', defaultVisible: false },
+  { key: 'method', label: 'Method', defaultVisible: true },
+  { key: 'amount', label: 'Amount Paid', defaultVisible: true },
+  { key: 'actions', label: 'Actions', defaultVisible: true },
+];
 
 export interface BillingStudent {
   id: string;
@@ -213,6 +253,11 @@ export function FeesClient({
 
   // Payment search
   const [paySearch, setPaySearch] = useState('');
+
+  // Table column & density customization
+  const ledgerTable = useTableCustomization('mms_cols_ledger', LEDGER_COLUMNS);
+  const invoiceTable = useTableCustomization('mms_cols_invoices', INVOICE_COLUMNS);
+  const receiptTable = useTableCustomization('mms_cols_receipts', RECEIPT_COLUMNS);
 
   function getStructureForClass(cid: string) {
     return (
@@ -987,10 +1032,8 @@ export function FeesClient({
                           {s.full_name}
                         </p>
                         <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
-                          <span className="font-semibold text-indigo-600 dark:text-indigo-400">
-                            {s.student_code}
-                          </span>
-                          <span>• {s.class_name}</span>
+                          <span>{s.class_name}</span>
+                          <span className="font-mono text-[10px] text-slate-400">{s.student_code}</span>
                           {s.discount_type !== 'None' && s.discount_value > 0 && (
                             <span className="rounded bg-amber-100 px-1.5 py-0.2 text-[10px] font-bold text-amber-800 dark:bg-amber-950 dark:text-amber-300">
                               {s.discount_type === 'Percentage' ? `${s.discount_value}%` : `Rs.${s.discount_value}`}
@@ -1029,7 +1072,7 @@ export function FeesClient({
                       <div>
                         <div className="flex flex-wrap items-center gap-2">
                           <h2 className="text-lg font-extrabold">{activeLedgerStudent.full_name}</h2>
-                          <Badge>{activeLedgerStudent.student_code}</Badge>
+                          <span className="font-mono text-[11px] text-slate-400">{activeLedgerStudent.student_code}</span>
                           <Badge variant="secondary">{activeLedgerStudent.class_name}</Badge>
                           {activeLedgerStudent.discount_type !== 'None' && activeLedgerStudent.discount_value > 0 && (
                             <Badge variant="warning">
@@ -1122,36 +1165,45 @@ export function FeesClient({
 
                 {/* Chronological Account Ledger Table */}
                 <Card className="overflow-hidden">
+                  <div className="flex items-center justify-between border-b border-slate-100 px-4 py-2.5 dark:border-slate-800">
+                    <span className="text-xs font-semibold text-slate-500">
+                      {ledgerEntries.length} ledger entr{ledgerEntries.length === 1 ? 'y' : 'ies'}
+                    </span>
+                    <TableColumnToggle {...ledgerTable} />
+                  </div>
                   <div className="overflow-x-auto">
                     <table className="w-full text-left text-sm">
                       <thead>
                         <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-bold uppercase text-slate-500 dark:border-slate-800 dark:bg-slate-800/50">
-                          <th className="px-4 py-3">Date (BS)</th>
-                          <th className="px-4 py-3">Type / Ref</th>
-                          <th className="px-4 py-3">Particulars</th>
-                          <th className="px-4 py-3 text-right">Gross</th>
-                          <th className="px-4 py-3 text-right">Discount</th>
-                          <th className="px-4 py-3 text-right">Debit (Dr)</th>
-                          <th className="px-4 py-3 text-right">Credit (Cr)</th>
-                          <th className="px-4 py-3 text-right">Balance</th>
-                          <th className="px-4 py-3 text-right">Actions</th>
+                          {ledgerTable.isVisible('date') && <th className={ledgerTable.cellPadClass}>Date (BS)</th>}
+                          {ledgerTable.isVisible('type') && <th className={ledgerTable.cellPadClass}>Type</th>}
+                          {ledgerTable.isVisible('ref') && <th className={ledgerTable.cellPadClass}>Ref / ID</th>}
+                          {ledgerTable.isVisible('particulars') && <th className={ledgerTable.cellPadClass}>Particulars</th>}
+                          {ledgerTable.isVisible('gross') && <th className={`${ledgerTable.cellPadClass} text-right`}>Gross</th>}
+                          {ledgerTable.isVisible('discount') && <th className={`${ledgerTable.cellPadClass} text-right`}>Discount</th>}
+                          {ledgerTable.isVisible('debit') && <th className={`${ledgerTable.cellPadClass} text-right`}>Debit (Dr)</th>}
+                          {ledgerTable.isVisible('credit') && <th className={`${ledgerTable.cellPadClass} text-right`}>Credit (Cr)</th>}
+                          {ledgerTable.isVisible('balance') && <th className={`${ledgerTable.cellPadClass} text-right`}>Balance</th>}
+                          {ledgerTable.isVisible('actions') && <th className={`${ledgerTable.cellPadClass} text-right`}>Actions</th>}
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                         {ledgerEntries.length === 0 ? (
                           <tr>
-                            <td colSpan={9} className="px-4 py-12 text-center text-slate-400">
+                            <td colSpan={Math.max(1, ledgerTable.visibleCount)} className="px-4 py-12 text-center text-slate-400">
                               No ledger transactions yet for {activeLedgerStudent.full_name}. Click &quot;+ Bill&quot; to create an invoice.
                             </td>
                           </tr>
                         ) : (
                           ledgerEntries.map((entry) => (
                             <tr key={entry.id} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/30">
-                              <td className="px-4 py-3 text-xs font-medium text-slate-600 dark:text-slate-300">
-                                {adToBs(entry.dateAd).readable} BS
-                              </td>
-                              <td className="px-4 py-3">
-                                <div className="flex flex-col gap-0.5">
+                              {ledgerTable.isVisible('date') && (
+                                <td className={`${ledgerTable.cellPadClass} text-xs font-medium text-slate-600 dark:text-slate-300`}>
+                                  {adToBs(entry.dateAd).readable} BS
+                                </td>
+                              )}
+                              {ledgerTable.isVisible('type') && (
+                                <td className={ledgerTable.cellPadClass}>
                                   <span
                                     className={`inline-block w-fit rounded px-1.5 py-0.5 text-[10px] font-extrabold uppercase ${
                                       entry.paymentRef
@@ -1161,64 +1213,82 @@ export function FeesClient({
                                   >
                                     {entry.paymentRef ? 'Receipt' : 'Bill'}
                                   </span>
-                                  <span className="text-xs font-bold text-slate-800 dark:text-slate-200">{entry.ref}</span>
-                                </div>
-                              </td>
-                              <td className="px-4 py-3">
-                                <div className="font-medium">{entry.particulars}</div>
-                                {entry.scholarshipLabel && (
-                                  <div className="text-[11px] font-semibold text-amber-600">
-                                    Scholarship: {entry.scholarshipLabel}
+                                </td>
+                              )}
+                              {ledgerTable.isVisible('ref') && (
+                                <td className={`${ledgerTable.cellPadClass} font-mono text-[11px] text-slate-400`}>
+                                  {entry.ref}
+                                </td>
+                              )}
+                              {ledgerTable.isVisible('particulars') && (
+                                <td className={ledgerTable.cellPadClass}>
+                                  <div className="font-medium">{entry.particulars}</div>
+                                  {entry.scholarshipLabel && (
+                                    <div className="text-[11px] font-semibold text-amber-600">
+                                      Scholarship: {entry.scholarshipLabel}
+                                    </div>
+                                  )}
+                                </td>
+                              )}
+                              {ledgerTable.isVisible('gross') && (
+                                <td className={`${ledgerTable.cellPadClass} text-right text-slate-500`}>
+                                  {entry.gross > 0 ? formatNPR(entry.gross, currency) : '-'}
+                                </td>
+                              )}
+                              {ledgerTable.isVisible('discount') && (
+                                <td className={`${ledgerTable.cellPadClass} text-right text-amber-600`}>
+                                  {entry.discount > 0 ? `- ${formatNPR(entry.discount, currency)}` : '-'}
+                                </td>
+                              )}
+                              {ledgerTable.isVisible('debit') && (
+                                <td className={`${ledgerTable.cellPadClass} text-right font-semibold text-slate-900 dark:text-white`}>
+                                  {entry.debit > 0 ? formatNPR(entry.debit, currency) : '-'}
+                                </td>
+                              )}
+                              {ledgerTable.isVisible('credit') && (
+                                <td className={`${ledgerTable.cellPadClass} text-right font-semibold text-emerald-600`}>
+                                  {entry.credit > 0 ? formatNPR(entry.credit, currency) : '-'}
+                                </td>
+                              )}
+                              {ledgerTable.isVisible('balance') && (
+                                <td className={`${ledgerTable.cellPadClass} text-right font-extrabold text-rose-600`}>
+                                  {formatNPR(entry.balance, currency)}
+                                </td>
+                              )}
+                              {ledgerTable.isVisible('actions') && (
+                                <td className={`${ledgerTable.cellPadClass} text-right`}>
+                                  <div className="flex items-center justify-end gap-1">
+                                    {entry.paymentRef && (
+                                      <Button
+                                        variant="ghost"
+                                        size="icon"
+                                        title="Print Receipt"
+                                        onClick={() => {
+                                          setPrintMode('receipt');
+                                          setPrintPayment(entry.paymentRef!);
+                                        }}
+                                      >
+                                        <Printer className="h-3.5 w-3.5" />
+                                      </Button>
+                                    )}
+                                    {canDeleteBilling && (entry.paymentRef || entry.invoiceRef) && (
+                                      <Button
+                                        variant="ghost"
+                                        size="icon"
+                                        disabled={saving}
+                                        title={entry.paymentRef ? 'Delete Receipt' : 'Delete Invoice'}
+                                        onClick={() =>
+                                          entry.paymentRef
+                                            ? handleDeletePayment(entry.paymentRef)
+                                            : entry.invoiceRef && handleDeleteInvoice(entry.invoiceRef)
+                                        }
+                                      >
+                                        <Trash2 className="h-3.5 w-3.5 text-rose-500" />
+                                      </Button>
+                                    )}
                                   </div>
-                                )}
-                              </td>
-                              <td className="px-4 py-3 text-right text-slate-500">
-                                {entry.gross > 0 ? formatNPR(entry.gross, currency) : '-'}
-                              </td>
-                              <td className="px-4 py-3 text-right text-amber-600">
-                                {entry.discount > 0 ? `- ${formatNPR(entry.discount, currency)}` : '-'}
-                              </td>
-                              <td className="px-4 py-3 text-right font-semibold text-slate-900 dark:text-white">
-                                {entry.debit > 0 ? formatNPR(entry.debit, currency) : '-'}
-                              </td>
-                              <td className="px-4 py-3 text-right font-semibold text-emerald-600">
-                                {entry.credit > 0 ? formatNPR(entry.credit, currency) : '-'}
-                              </td>
-                              <td className="px-4 py-3 text-right font-extrabold text-rose-600">
-                                {formatNPR(entry.balance, currency)}
-                              </td>
-                              <td className="px-4 py-3 text-right">
-                                <div className="flex items-center justify-end gap-1">
-                                  {entry.paymentRef && (
-                                    <Button
-                                      variant="ghost"
-                                      size="icon"
-                                      title="Print Receipt"
-                                      onClick={() => {
-                                        setPrintMode('receipt');
-                                        setPrintPayment(entry.paymentRef!);
-                                      }}
-                                    >
-                                      <Printer className="h-3.5 w-3.5" />
-                                    </Button>
-                                  )}
-                                  {canDeleteBilling && (entry.paymentRef || entry.invoiceRef) && (
-                                    <Button
-                                      variant="ghost"
-                                      size="icon"
-                                      disabled={saving}
-                                      title={entry.paymentRef ? 'Delete Receipt' : 'Delete Invoice'}
-                                      onClick={() =>
-                                        entry.paymentRef
-                                          ? handleDeletePayment(entry.paymentRef)
-                                          : entry.invoiceRef && handleDeleteInvoice(entry.invoiceRef)
-                                      }
-                                    >
-                                      <Trash2 className="h-3.5 w-3.5 text-rose-500" />
-                                    </Button>
-                                  )}
-                                </div>
-                              </td>
+                                </td>
+                              )}
                             </tr>
                           ))
                         )}
@@ -1264,98 +1334,124 @@ export function FeesClient({
           </Card>
 
           <Card className="overflow-hidden">
+            <div className="flex items-center justify-between border-b border-slate-100 px-4 py-2.5 dark:border-slate-800">
+              <span className="text-xs font-semibold text-slate-500">
+                {filteredInvoices.length} invoice{filteredInvoices.length === 1 ? '' : 's'}
+              </span>
+              <TableColumnToggle {...invoiceTable} />
+            </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
                 <thead>
                   <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-bold uppercase text-slate-500 dark:border-slate-800 dark:bg-slate-800/50">
-                    <th className="px-4 py-3">Invoice</th>
-                    <th className="px-4 py-3">Student</th>
-                    <th className="px-4 py-3">BS Month</th>
-                    <th className="px-4 py-3 text-right">Discount</th>
-                    <th className="px-4 py-3 text-right">Net Total</th>
-                    <th className="px-4 py-3 text-right">Paid</th>
-                    <th className="px-4 py-3 text-right">Balance</th>
-                    <th className="px-4 py-3">Status</th>
-                    <th className="px-4 py-3 text-right">Action</th>
+                    {invoiceTable.isVisible('invoice_number') && <th className={invoiceTable.cellPadClass}>Invoice ID</th>}
+                    {invoiceTable.isVisible('student') && <th className={invoiceTable.cellPadClass}>Student</th>}
+                    {invoiceTable.isVisible('month') && <th className={invoiceTable.cellPadClass}>BS Month</th>}
+                    {invoiceTable.isVisible('discount') && <th className={`${invoiceTable.cellPadClass} text-right`}>Discount</th>}
+                    {invoiceTable.isVisible('total') && <th className={`${invoiceTable.cellPadClass} text-right`}>Net Total</th>}
+                    {invoiceTable.isVisible('paid') && <th className={`${invoiceTable.cellPadClass} text-right`}>Paid</th>}
+                    {invoiceTable.isVisible('balance') && <th className={`${invoiceTable.cellPadClass} text-right`}>Balance</th>}
+                    {invoiceTable.isVisible('status') && <th className={invoiceTable.cellPadClass}>Status</th>}
+                    {invoiceTable.isVisible('actions') && <th className={`${invoiceTable.cellPadClass} text-right`}>Actions</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                   {filteredInvoices.length === 0 ? (
                     <tr>
-                      <td colSpan={9} className="px-4 py-10 text-center text-slate-400">
+                      <td colSpan={Math.max(1, invoiceTable.visibleCount)} className="px-4 py-10 text-center text-slate-400">
                         No fee invoices found.
                       </td>
                     </tr>
                   ) : (
                     filteredInvoices.map((inv) => (
                       <tr key={inv.id} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/30">
-                        <td className="px-4 py-3 font-bold text-indigo-600 dark:text-indigo-400">
-                          {inv.invoice_number}
-                        </td>
-                        <td className="px-4 py-3">
-                          <div className="font-bold">{inv.student_name}</div>
-                          <div className="text-xs text-slate-500">{inv.class_name} • {inv.student_code}</div>
-                        </td>
-                        <td className="px-4 py-3">{getBSMonthName(inv.billing_month_bs)} {inv.billing_year_bs}</td>
-                        <td className="px-4 py-3 text-right">
-                          {inv.discount_amount > 0 ? (
-                            <div>
-                              <span className="font-semibold text-amber-600">- {formatNPR(inv.discount_amount, currency)}</span>
-                              {inv.scholarship_label && (
-                                <div className="text-[10px] text-slate-500">{inv.scholarship_label}</div>
-                              )}
+                        {invoiceTable.isVisible('invoice_number') && (
+                          <td className={`${invoiceTable.cellPadClass} font-mono text-[11px] text-slate-400`}>
+                            {inv.invoice_number}
+                          </td>
+                        )}
+                        {invoiceTable.isVisible('student') && (
+                          <td className={invoiceTable.cellPadClass}>
+                            <div className="font-bold">{inv.student_name}</div>
+                            <div className="text-xs text-slate-500">
+                              {inv.class_name} <span className="font-mono text-[10px] text-slate-400">{inv.student_code}</span>
                             </div>
-                          ) : (
-                            <span className="text-slate-400">-</span>
-                          )}
-                        </td>
-                        <td className="px-4 py-3 text-right font-semibold">{formatNPR(inv.total_amount, currency)}</td>
-                        <td className="px-4 py-3 text-right text-emerald-600">{formatNPR(inv.paid_amount, currency)}</td>
-                        <td className="px-4 py-3 text-right font-bold text-rose-600">{formatNPR(inv.balance_amount, currency)}</td>
-                        <td className="px-4 py-3">
-                          <Badge variant={inv.status === 'Paid' ? 'success' : inv.status === 'Partial' ? 'warning' : 'destructive'}>
-                            {inv.status}
-                          </Badge>
-                        </td>
-                        <td className="px-4 py-3 text-right">
-                          <div className="flex justify-end gap-1.5">
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              onClick={() => {
-                                setLedgerStudentId(inv.student_id);
-                                setTab('ledger');
-                              }}
-                            >
-                              Ledger
-                            </Button>
-                            {inv.balance_amount > 0 && (
+                          </td>
+                        )}
+                        {invoiceTable.isVisible('month') && (
+                          <td className={invoiceTable.cellPadClass}>{getBSMonthName(inv.billing_month_bs)} {inv.billing_year_bs}</td>
+                        )}
+                        {invoiceTable.isVisible('discount') && (
+                          <td className={`${invoiceTable.cellPadClass} text-right`}>
+                            {inv.discount_amount > 0 ? (
+                              <div>
+                                <span className="font-semibold text-amber-600">- {formatNPR(inv.discount_amount, currency)}</span>
+                                {inv.scholarship_label && (
+                                  <div className="text-[10px] text-slate-500">{inv.scholarship_label}</div>
+                                )}
+                              </div>
+                            ) : (
+                              <span className="text-slate-400">-</span>
+                            )}
+                          </td>
+                        )}
+                        {invoiceTable.isVisible('total') && (
+                          <td className={`${invoiceTable.cellPadClass} text-right font-semibold`}>{formatNPR(inv.total_amount, currency)}</td>
+                        )}
+                        {invoiceTable.isVisible('paid') && (
+                          <td className={`${invoiceTable.cellPadClass} text-right text-emerald-600`}>{formatNPR(inv.paid_amount, currency)}</td>
+                        )}
+                        {invoiceTable.isVisible('balance') && (
+                          <td className={`${invoiceTable.cellPadClass} text-right font-bold text-rose-600`}>{formatNPR(inv.balance_amount, currency)}</td>
+                        )}
+                        {invoiceTable.isVisible('status') && (
+                          <td className={invoiceTable.cellPadClass}>
+                            <Badge variant={inv.status === 'Paid' ? 'success' : inv.status === 'Partial' ? 'warning' : 'destructive'}>
+                              {inv.status}
+                            </Badge>
+                          </td>
+                        )}
+                        {invoiceTable.isVisible('actions') && (
+                          <td className={`${invoiceTable.cellPadClass} text-right`}>
+                            <div className="flex justify-end gap-1.5">
                               <Button
+                                variant="outline"
                                 size="sm"
                                 onClick={() => {
-                                  setPayInvoice(inv);
-                                  setPayAmount(inv.balance_amount);
-                                  setPayExtraDiscount(0);
-                                  setPayDiscountNote('');
-                                  setPayDate(getTodayAD());
+                                  setLedgerStudentId(inv.student_id);
+                                  setTab('ledger');
                                 }}
                               >
-                                Collect
+                                Ledger
                               </Button>
-                            )}
-                            {canDeleteBilling && (
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                disabled={saving}
-                                title="Delete Invoice"
-                                onClick={() => handleDeleteInvoice(inv)}
-                              >
-                                <Trash2 className="h-4 w-4 text-rose-500" />
-                              </Button>
-                            )}
-                          </div>
-                        </td>
+                              {inv.balance_amount > 0 && (
+                                <Button
+                                  size="sm"
+                                  onClick={() => {
+                                    setPayInvoice(inv);
+                                    setPayAmount(inv.balance_amount);
+                                    setPayExtraDiscount(0);
+                                    setPayDiscountNote('');
+                                    setPayDate(getTodayAD());
+                                  }}
+                                >
+                                  Collect
+                                </Button>
+                              )}
+                              {canDeleteBilling && (
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  disabled={saving}
+                                  title="Delete Invoice"
+                                  onClick={() => handleDeleteInvoice(inv)}
+                                >
+                                  <Trash2 className="h-4 w-4 text-rose-500" />
+                                </Button>
+                              )}
+                            </div>
+                          </td>
+                        )}
                       </tr>
                     ))
                   )}
@@ -1382,69 +1478,89 @@ export function FeesClient({
           </Card>
 
           <Card className="overflow-hidden">
+            <div className="flex items-center justify-between border-b border-slate-100 px-4 py-2.5 dark:border-slate-800">
+              <span className="text-xs font-semibold text-slate-500">
+                {filteredPayments.length} receipt{filteredPayments.length === 1 ? '' : 's'}
+              </span>
+              <TableColumnToggle {...receiptTable} />
+            </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
                 <thead>
                   <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-bold uppercase text-slate-500 dark:border-slate-800 dark:bg-slate-800/50">
-                    <th className="px-4 py-3">Receipt No</th>
-                    <th className="px-4 py-3">Date (BS)</th>
-                    <th className="px-4 py-3">Student</th>
-                    <th className="px-4 py-3">Invoice</th>
-                    <th className="px-4 py-3">Method</th>
-                    <th className="px-4 py-3 text-right">Amount Paid</th>
-                    <th className="px-4 py-3 text-right">Actions</th>
+                    {receiptTable.isVisible('receipt_number') && <th className={receiptTable.cellPadClass}>Receipt ID</th>}
+                    {receiptTable.isVisible('date') && <th className={receiptTable.cellPadClass}>Date (BS)</th>}
+                    {receiptTable.isVisible('student') && <th className={receiptTable.cellPadClass}>Student</th>}
+                    {receiptTable.isVisible('invoice_number') && <th className={receiptTable.cellPadClass}>Invoice ID</th>}
+                    {receiptTable.isVisible('method') && <th className={receiptTable.cellPadClass}>Method</th>}
+                    {receiptTable.isVisible('amount') && <th className={`${receiptTable.cellPadClass} text-right`}>Amount Paid</th>}
+                    {receiptTable.isVisible('actions') && <th className={`${receiptTable.cellPadClass} text-right`}>Actions</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                   {filteredPayments.length === 0 ? (
-                    <tr><td colSpan={7} className="px-4 py-10 text-center text-slate-400">No payments recorded yet.</td></tr>
+                    <tr><td colSpan={Math.max(1, receiptTable.visibleCount)} className="px-4 py-10 text-center text-slate-400">No payments recorded yet.</td></tr>
                   ) : (
                     filteredPayments.map((p) => (
                       <tr key={p.id}>
-                        <td className="px-4 py-3 font-bold text-indigo-600">{p.receipt_number}</td>
-                        <td className="px-4 py-3">{adToBs(p.payment_date).readable} BS</td>
-                        <td className="px-4 py-3">
-                          <div className="font-bold">{p.student_name}</div>
-                          <div className="text-xs text-slate-500">{p.student_code}</div>
-                        </td>
-                        <td className="px-4 py-3 text-xs text-slate-500">{p.invoice_number}</td>
-                        <td className="px-4 py-3">{p.payment_method}</td>
-                        <td className="px-4 py-3 text-right font-bold text-emerald-600">{formatNPR(p.amount_paid, currency)}</td>
-                        <td className="px-4 py-3 text-right">
-                          <div className="flex justify-end gap-1.5">
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              onClick={() => {
-                                setLedgerStudentId(p.student_id);
-                                setTab('ledger');
-                              }}
-                            >
-                              Ledger
-                            </Button>
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              onClick={() => {
-                                setPrintMode('receipt');
-                                setPrintPayment(p);
-                              }}
-                            >
-                              <Printer className="h-3.5 w-3.5" /> Receipt
-                            </Button>
-                            {canDeleteBilling && (
+                        {receiptTable.isVisible('receipt_number') && (
+                          <td className={`${receiptTable.cellPadClass} font-mono text-[11px] text-slate-400`}>{p.receipt_number}</td>
+                        )}
+                        {receiptTable.isVisible('date') && (
+                          <td className={receiptTable.cellPadClass}>{adToBs(p.payment_date).readable} BS</td>
+                        )}
+                        {receiptTable.isVisible('student') && (
+                          <td className={receiptTable.cellPadClass}>
+                            <div className="font-bold">{p.student_name}</div>
+                            <div className="font-mono text-[10px] text-slate-400">{p.student_code}</div>
+                          </td>
+                        )}
+                        {receiptTable.isVisible('invoice_number') && (
+                          <td className={`${receiptTable.cellPadClass} font-mono text-[11px] text-slate-400`}>{p.invoice_number}</td>
+                        )}
+                        {receiptTable.isVisible('method') && (
+                          <td className={receiptTable.cellPadClass}>{p.payment_method}</td>
+                        )}
+                        {receiptTable.isVisible('amount') && (
+                          <td className={`${receiptTable.cellPadClass} text-right font-bold text-emerald-600`}>{formatNPR(p.amount_paid, currency)}</td>
+                        )}
+                        {receiptTable.isVisible('actions') && (
+                          <td className={`${receiptTable.cellPadClass} text-right`}>
+                            <div className="flex justify-end gap-1.5">
                               <Button
-                                variant="ghost"
-                                size="icon"
-                                disabled={saving}
-                                title="Delete Receipt"
-                                onClick={() => handleDeletePayment(p)}
+                                variant="outline"
+                                size="sm"
+                                onClick={() => {
+                                  setLedgerStudentId(p.student_id);
+                                  setTab('ledger');
+                                }}
                               >
-                                <Trash2 className="h-4 w-4 text-rose-500" />
+                                Ledger
                               </Button>
-                            )}
-                          </div>
-                        </td>
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => {
+                                  setPrintMode('receipt');
+                                  setPrintPayment(p);
+                                }}
+                              >
+                                <Printer className="h-3.5 w-3.5" /> Receipt
+                              </Button>
+                              {canDeleteBilling && (
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  disabled={saving}
+                                  title="Delete Receipt"
+                                  onClick={() => handleDeletePayment(p)}
+                                >
+                                  <Trash2 className="h-4 w-4 text-rose-500" />
+                                </Button>
+                              )}
+                            </div>
+                          </td>
+                        )}
                       </tr>
                     ))
                   )}
