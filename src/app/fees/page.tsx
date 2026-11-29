@@ -37,7 +37,7 @@ export default async function FeesPage({
       .from('students')
       .select(`
         id, student_code, full_name, status, scholarship_name, discount_type, discount_value,
-        enrollments(class_id, classes(name)),
+        enrollments(class_id, academic_session_id, status, classes(name)),
         student_parents(parents(guardian_name, contact_number))
       `)
       .eq('status', 'Active')
@@ -48,13 +48,33 @@ export default async function FeesPage({
       .order('created_at', { ascending: false }),
     supabase
       .from('fee_payments')
-      .select('*, students(student_code, full_name), fee_invoices(invoice_number, billing_month_bs, billing_year_bs, total_amount, discount_amount, scholarship_label, tuition_amount, admission_amount, exam_amount, other_amount, balance_amount)')
+      .select('*, students(student_code, full_name), fee_invoices(invoice_number, invoice_title, billing_month_bs, billing_year_bs, total_amount, discount_amount, scholarship_label, tuition_amount, admission_amount, exam_amount, other_amount, custom_charge_label, custom_charge_amount, balance_amount)')
       .order('created_at', { ascending: false }),
     supabase.from('school_settings').select('*').limit(1).maybeSingle(),
   ]);
 
+  const currentSessionId = (sessionData as AcademicSession | null)?.id || null;
+  const sessionStructures = (structData || []).filter((s) =>
+    currentSessionId ? s.academic_session_id === currentSessionId : true
+  );
+
   const students: BillingStudent[] = (studentsData || []).map((s) => {
-    const enr = Array.isArray(s.enrollments) ? s.enrollments[0] : null;
+    const enrList = Array.isArray(s.enrollments)
+      ? (s.enrollments as unknown as Array<{
+          class_id: string;
+          academic_session_id?: string;
+          status?: string;
+          classes?: { name?: string } | null;
+        }>)
+      : [];
+    const enr =
+      (currentSessionId
+        ? enrList.find((e) => e.academic_session_id === currentSessionId && e.status === 'Enrolled') ||
+          enrList.find((e) => e.academic_session_id === currentSessionId)
+        : undefined) ||
+      enrList.find((e) => e.status === 'Enrolled') ||
+      enrList[0] ||
+      null;
     const sp = Array.isArray(s.student_parents) ? s.student_parents[0] : null;
     const parent = sp?.parents as unknown as { guardian_name?: string; contact_number?: string } | null;
     return {
@@ -62,7 +82,7 @@ export default async function FeesPage({
       student_code: s.student_code,
       full_name: s.full_name,
       class_id: enr?.class_id || null,
-      class_name: (enr?.classes as unknown as { name?: string } | null)?.name || 'Unassigned',
+      class_name: enr?.classes?.name || 'Unassigned',
       guardian_name: parent?.guardian_name || '-',
       contact_number: parent?.contact_number || '-',
       scholarship_name: s.scholarship_name || null,
@@ -77,6 +97,7 @@ export default async function FeesPage({
     return {
       id: i.id,
       invoice_number: i.invoice_number,
+      invoice_title: i.invoice_title || null,
       student_id: i.student_id,
       student_name: st?.full_name || '',
       student_code: st?.student_code || '',
@@ -90,6 +111,8 @@ export default async function FeesPage({
       admission_amount: Number(i.admission_amount),
       exam_amount: Number(i.exam_amount),
       other_amount: Number(i.other_amount),
+      custom_charge_label: i.custom_charge_label || null,
+      custom_charge_amount: Number(i.custom_charge_amount || 0),
       discount_amount: Number(i.discount_amount),
       scholarship_label: i.scholarship_label || null,
       total_amount: Number(i.total_amount),
@@ -104,6 +127,7 @@ export default async function FeesPage({
     const st = p.students as unknown as { student_code: string; full_name: string } | null;
     const inv = p.fee_invoices as unknown as {
       invoice_number?: string;
+      invoice_title?: string | null;
       billing_month_bs?: number;
       billing_year_bs?: number;
       total_amount?: number;
@@ -113,6 +137,8 @@ export default async function FeesPage({
       admission_amount?: number;
       exam_amount?: number;
       other_amount?: number;
+      custom_charge_label?: string | null;
+      custom_charge_amount?: number;
       balance_amount?: number;
     } | null;
     return {
@@ -120,12 +146,15 @@ export default async function FeesPage({
       receipt_number: p.receipt_number,
       invoice_id: p.invoice_id,
       invoice_number: inv?.invoice_number || '-',
+      invoice_title: inv?.invoice_title || null,
       billing_month_bs: inv?.billing_month_bs || null,
       billing_year_bs: inv?.billing_year_bs || null,
       tuition_amount: Number(inv?.tuition_amount || 0),
       admission_amount: Number(inv?.admission_amount || 0),
       exam_amount: Number(inv?.exam_amount || 0),
       other_amount: Number(inv?.other_amount || 0),
+      custom_charge_label: inv?.custom_charge_label || null,
+      custom_charge_amount: Number(inv?.custom_charge_amount || 0),
       discount_amount: Number(inv?.discount_amount || 0),
       scholarship_label: inv?.scholarship_label || null,
       invoice_total: Number(inv?.total_amount || 0),
@@ -152,7 +181,7 @@ export default async function FeesPage({
       <FeesClient
         classes={(classesData || []) as SchoolClass[]}
         currentSession={(sessionData as AcademicSession) || null}
-        initialStructures={(structData || []) as FeeStructure[]}
+        initialStructures={sessionStructures as FeeStructure[]}
         students={students}
         initialInvoices={initialInvoices}
         initialPayments={initialPayments}

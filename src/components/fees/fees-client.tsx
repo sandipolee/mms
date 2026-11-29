@@ -56,6 +56,7 @@ const LEDGER_COLUMNS: ColumnDef[] = [
 const INVOICE_COLUMNS: ColumnDef[] = [
   { key: 'invoice_number', label: 'Invoice ID', defaultVisible: false },
   { key: 'student', label: 'Student', defaultVisible: true },
+  { key: 'title', label: 'Bill Title', defaultVisible: true },
   { key: 'month', label: 'BS Month', defaultVisible: true },
   { key: 'discount', label: 'Discount', defaultVisible: true },
   { key: 'total', label: 'Net Total', defaultVisible: true },
@@ -91,6 +92,7 @@ export interface BillingStudent {
 interface InvoiceRow {
   id: string;
   invoice_number: string;
+  invoice_title: string | null;
   student_id: string;
   student_name: string;
   student_code: string;
@@ -104,6 +106,8 @@ interface InvoiceRow {
   admission_amount: number;
   exam_amount: number;
   other_amount: number;
+  custom_charge_label: string | null;
+  custom_charge_amount: number;
   discount_amount: number;
   scholarship_label: string | null;
   total_amount: number;
@@ -118,12 +122,15 @@ interface PaymentRow {
   receipt_number: string;
   invoice_id: string;
   invoice_number: string;
+  invoice_title: string | null;
   billing_month_bs: number | null;
   billing_year_bs: number | null;
   tuition_amount: number;
   admission_amount: number;
   exam_amount: number;
   other_amount: number;
+  custom_charge_label: string | null;
+  custom_charge_amount: number;
   discount_amount: number;
   scholarship_label: string | null;
   invoice_total: number;
@@ -221,8 +228,18 @@ export function FeesClient({
   const [genYearBs, setGenYearBs] = useState(todayBs.year);
   const [genMonthBs, setGenMonthBs] = useState(todayBs.month);
   const [genDueDate, setGenDueDate] = useState(getTodayAD());
+  const [genTitle, setGenTitle] = useState(`Monthly Fee — ${getBSMonthName(todayBs.month)} ${todayBs.year} BS`);
+  const [genTitleEdited, setGenTitleEdited] = useState(false);
+  const [includeTuition, setIncludeTuition] = useState(true);
+  const [fallbackTuition, setFallbackTuition] = useState(0);
+  const [includeExam, setIncludeExam] = useState(false);
+  const [genExamOverride, setGenExamOverride] = useState(0);
   const [includeAdmission, setIncludeAdmission] = useState(false);
   const [includeOther, setIncludeOther] = useState(true);
+  const [genCustomLabel, setGenCustomLabel] = useState('');
+  const [genCustomAmount, setGenCustomAmount] = useState(0);
+  const [genApplyDiscount, setGenApplyDiscount] = useState(true);
+  const [genSkipExisting, setGenSkipExisting] = useState(true);
   const [saving, setSaving] = useState(false);
 
   // Single bill modal
@@ -231,9 +248,13 @@ export function FeesClient({
   const [sbYearBs, setSbYearBs] = useState(todayBs.year);
   const [sbMonthBs, setSbMonthBs] = useState(todayBs.month);
   const [sbDueDate, setSbDueDate] = useState(getTodayAD());
+  const [sbTitle, setSbTitle] = useState(`Monthly Fee — ${getBSMonthName(todayBs.month)} ${todayBs.year} BS`);
   const [sbTuition, setSbTuition] = useState(0);
   const [sbAdmission, setSbAdmission] = useState(0);
+  const [sbExam, setSbExam] = useState(0);
   const [sbOther, setSbOther] = useState(0);
+  const [sbCustomLabel, setSbCustomLabel] = useState('');
+  const [sbCustomAmount, setSbCustomAmount] = useState(0);
   const [sbDiscount, setSbDiscount] = useState(0);
   const [sbScholarshipLabel, setSbScholarshipLabel] = useState('');
   const [sbRemarks, setSbRemarks] = useState('');
@@ -316,7 +337,7 @@ export function FeesClient({
         .order('created_at', { ascending: false }),
       supabase
         .from('fee_payments')
-        .select('*, students(student_code, full_name), fee_invoices(invoice_number, billing_month_bs, billing_year_bs, total_amount, discount_amount, scholarship_label, tuition_amount, admission_amount, exam_amount, other_amount, balance_amount)')
+        .select('*, students(student_code, full_name), fee_invoices(invoice_number, invoice_title, billing_month_bs, billing_year_bs, total_amount, discount_amount, scholarship_label, tuition_amount, admission_amount, exam_amount, other_amount, custom_charge_label, custom_charge_amount, balance_amount)')
         .order('created_at', { ascending: false }),
     ]);
 
@@ -327,6 +348,7 @@ export function FeesClient({
         return {
           id: i.id,
           invoice_number: i.invoice_number,
+          invoice_title: i.invoice_title || null,
           student_id: i.student_id,
           student_name: st?.full_name || '',
           student_code: st?.student_code || '',
@@ -340,6 +362,8 @@ export function FeesClient({
           admission_amount: Number(i.admission_amount),
           exam_amount: Number(i.exam_amount),
           other_amount: Number(i.other_amount),
+          custom_charge_label: i.custom_charge_label || null,
+          custom_charge_amount: Number(i.custom_charge_amount || 0),
           discount_amount: Number(i.discount_amount),
           scholarship_label: i.scholarship_label || null,
           total_amount: Number(i.total_amount),
@@ -356,6 +380,7 @@ export function FeesClient({
         const st = p.students as unknown as { student_code: string; full_name: string } | null;
         const inv = p.fee_invoices as unknown as {
           invoice_number?: string;
+          invoice_title?: string | null;
           billing_month_bs?: number;
           billing_year_bs?: number;
           total_amount?: number;
@@ -365,6 +390,8 @@ export function FeesClient({
           admission_amount?: number;
           exam_amount?: number;
           other_amount?: number;
+          custom_charge_label?: string | null;
+          custom_charge_amount?: number;
           balance_amount?: number;
         } | null;
         return {
@@ -372,12 +399,15 @@ export function FeesClient({
           receipt_number: p.receipt_number,
           invoice_id: p.invoice_id,
           invoice_number: inv?.invoice_number || '-',
+          invoice_title: inv?.invoice_title || null,
           billing_month_bs: inv?.billing_month_bs || null,
           billing_year_bs: inv?.billing_year_bs || null,
           tuition_amount: Number(inv?.tuition_amount || 0),
           admission_amount: Number(inv?.admission_amount || 0),
           exam_amount: Number(inv?.exam_amount || 0),
           other_amount: Number(inv?.other_amount || 0),
+          custom_charge_label: inv?.custom_charge_label || null,
+          custom_charge_amount: Number(inv?.custom_charge_amount || 0),
           discount_amount: Number(inv?.discount_amount || 0),
           scholarship_label: inv?.scholarship_label || null,
           invoice_total: Number(inv?.total_amount || 0),
@@ -396,9 +426,19 @@ export function FeesClient({
     );
   }
 
+  function openBulkGenerateModal() {
+    setGenTitleEdited(false);
+    setGenTitle(`Monthly Fee — ${getBSMonthName(genMonthBs)} ${genYearBs} BS`);
+    setGenOpen(true);
+  }
+
   function openSingleBillModal(preselectedId?: string) {
     const targetId = preselectedId || ledgerStudentId || students[0]?.id || '';
     setSbStudentId(targetId);
+    setSbTitle(`Monthly Fee — ${getBSMonthName(sbMonthBs)} ${sbYearBs} BS`);
+    setSbExam(0);
+    setSbCustomLabel('');
+    setSbCustomAmount(0);
     const st = students.find((s) => s.id === targetId);
     if (st && st.class_id) {
       const fs = getStructureForClass(st.class_id);
@@ -428,11 +468,74 @@ export function FeesClient({
       const fs = getStructureForClass(st.class_id);
       const tuition = Number(fs.monthly_tuition_fee || 0);
       const other = Number(fs.other_charges || 0);
-      const { discountAmount, label } = computeStudentDiscount(st, tuition, tuition + other);
+      const exam = Number(sbExam || 0);
+      const custom = Number(sbCustomAmount || 0);
+      const admission = Number(sbAdmission || 0);
+      const gross = tuition + admission + exam + other + custom;
+      const { discountAmount, label } = computeStudentDiscount(st, tuition, gross);
       setSbTuition(tuition);
       setSbOther(other);
       setSbDiscount(discountAmount);
       setSbScholarshipLabel(label || '');
+    }
+  }
+
+  function applySingleBillPreset(preset: 'monthly' | 'exam' | 'admission' | 'books' | 'transport') {
+    const st = students.find((s) => s.id === sbStudentId);
+    const fs = st?.class_id ? getStructureForClass(st.class_id) : null;
+    if (preset === 'monthly') {
+      const tuition = Number(fs?.monthly_tuition_fee || 0);
+      const other = Number(fs?.other_charges || 0);
+      setSbTitle(`Monthly Fee — ${getBSMonthName(sbMonthBs)} ${sbYearBs} BS`);
+      setSbTuition(tuition);
+      setSbAdmission(0);
+      setSbExam(0);
+      setSbOther(other);
+      setSbCustomLabel('');
+      setSbCustomAmount(0);
+      if (st) {
+        const { discountAmount, label } = computeStudentDiscount(st, tuition, tuition + other);
+        setSbDiscount(discountAmount);
+        setSbScholarshipLabel(label || '');
+      }
+    } else if (preset === 'exam') {
+      setSbTitle(`Examination Fee — ${getBSMonthName(sbMonthBs)} ${sbYearBs} BS`);
+      setSbTuition(0);
+      setSbAdmission(0);
+      setSbExam(Number(fs?.examination_fee || 0));
+      setSbOther(0);
+      setSbCustomLabel('');
+      setSbCustomAmount(0);
+      setSbDiscount(0);
+      setSbScholarshipLabel('');
+    } else if (preset === 'admission') {
+      setSbTitle(`Admission Fee — ${sbYearBs} BS`);
+      setSbTuition(0);
+      setSbAdmission(Number(fs?.admission_fee || 0));
+      setSbExam(0);
+      setSbOther(0);
+      setSbCustomLabel('');
+      setSbCustomAmount(0);
+      setSbDiscount(0);
+      setSbScholarshipLabel('');
+    } else if (preset === 'books') {
+      setSbTitle(`Books & Uniform — ${getBSMonthName(sbMonthBs)} ${sbYearBs} BS`);
+      setSbTuition(0);
+      setSbAdmission(0);
+      setSbExam(0);
+      setSbOther(0);
+      setSbCustomLabel('Books & Uniform');
+      setSbDiscount(0);
+      setSbScholarshipLabel('');
+    } else if (preset === 'transport') {
+      setSbTitle(`Transport Fee — ${getBSMonthName(sbMonthBs)} ${sbYearBs} BS`);
+      setSbTuition(0);
+      setSbAdmission(0);
+      setSbExam(0);
+      setSbOther(0);
+      setSbCustomLabel('School Transport');
+      setSbDiscount(0);
+      setSbScholarshipLabel('');
     }
   }
 
@@ -445,8 +548,13 @@ export function FeesClient({
       return;
     }
 
-    const gross = Number(sbTuition) + Number(sbAdmission) + Number(sbOther);
-    const disc = Math.min(gross, Math.max(0, Number(sbDiscount)));
+    const tuition = Math.max(0, Number(sbTuition) || 0);
+    const admission = Math.max(0, Number(sbAdmission) || 0);
+    const exam = Math.max(0, Number(sbExam) || 0);
+    const other = Math.max(0, Number(sbOther) || 0);
+    const customAmt = Math.max(0, Number(sbCustomAmount) || 0);
+    const gross = tuition + admission + exam + other + customAmt;
+    const disc = Math.min(gross, Math.max(0, Number(sbDiscount) || 0));
     const total = Math.max(0, gross - disc);
 
     if (gross <= 0) {
@@ -454,33 +562,36 @@ export function FeesClient({
       return;
     }
 
+    const effectiveTitle =
+      sbTitle.trim() || `${getBSMonthName(sbMonthBs)} ${sbYearBs} BS Fee Bill`;
+
     setSaving(true);
     try {
-      const invNo = `INV-${sbYearBs}-${String(sbMonthBs).padStart(2, '0')}-${st.student_code.slice(-4)}-${Date.now().toString().slice(-3)}`;
-      const { error } = await supabase.from('fee_invoices').upsert(
-        {
-          invoice_number: invNo,
-          student_id: st.id,
-          class_id: st.class_id,
-          academic_session_id: currentSession.id,
-          billing_month_bs: sbMonthBs,
-          billing_year_bs: sbYearBs,
-          due_date: sbDueDate,
-          tuition_amount: Number(sbTuition),
-          admission_amount: Number(sbAdmission),
-          exam_amount: 0,
-          other_amount: Number(sbOther),
-          discount_amount: disc,
-          scholarship_label: disc > 0 ? sbScholarshipLabel || 'Discount' : null,
-          total_amount: total,
-          paid_amount: 0,
-          status: total === 0 ? 'Paid' : 'Unpaid',
-          remarks: sbRemarks || null,
-        },
-        { onConflict: 'student_id,academic_session_id,billing_year_bs,billing_month_bs' }
-      );
+      const invNo = `INV-${sbYearBs}-${String(sbMonthBs).padStart(2, '0')}-${st.student_code.slice(-4)}-${Date.now().toString().slice(-5)}`;
+      const { error } = await supabase.from('fee_invoices').insert({
+        invoice_number: invNo,
+        invoice_title: effectiveTitle,
+        student_id: st.id,
+        class_id: st.class_id,
+        academic_session_id: currentSession.id,
+        billing_month_bs: sbMonthBs,
+        billing_year_bs: sbYearBs,
+        due_date: sbDueDate,
+        tuition_amount: tuition,
+        admission_amount: admission,
+        exam_amount: exam,
+        other_amount: other,
+        custom_charge_label: customAmt > 0 ? (sbCustomLabel.trim() || 'Custom Charge') : null,
+        custom_charge_amount: customAmt,
+        discount_amount: disc,
+        scholarship_label: disc > 0 ? sbScholarshipLabel || 'Discount' : null,
+        total_amount: total,
+        paid_amount: 0,
+        status: total === 0 ? 'Paid' : 'Unpaid',
+        remarks: sbRemarks || null,
+      });
       if (error) throw error;
-      toast.success(`Bill created for ${st.full_name} (${getBSMonthName(sbMonthBs)} ${sbYearBs})`);
+      toast.success(`Bill "${effectiveTitle}" created for ${st.full_name}`);
       setSingleOpen(false);
       await reloadInvoicesAndPayments();
     } catch (err) {
@@ -489,6 +600,90 @@ export function FeesClient({
       setSaving(false);
     }
   }
+
+  const bulkPreview = useMemo(() => {
+    const classFiltered = students.filter((s) => genClassId === 'ALL' || s.class_id === genClassId);
+    const unassignedCount = classFiltered.filter((s) => !s.class_id).length;
+    const enrolledStudents = classFiltered.filter((s) => Boolean(s.class_id));
+
+    const alreadyBilledStudentIds = new Set(
+      invoices
+        .filter((inv) => inv.billing_year_bs === genYearBs && inv.billing_month_bs === genMonthBs)
+        .map((inv) => inv.student_id)
+    );
+
+    let alreadyBilledCount = 0;
+    let readyCount = 0;
+    let zeroFeeCount = 0;
+    const missingMap = new Map<string, { name: string; count: number }>();
+
+    for (const st of enrolledStudents) {
+      if (genSkipExisting && alreadyBilledStudentIds.has(st.id)) {
+        alreadyBilledCount++;
+        continue;
+      }
+      const fs =
+        structures.find((s) => s.class_id === st.class_id) || {
+          monthly_tuition_fee: 0,
+          admission_fee: 0,
+          examination_fee: 0,
+          other_charges: 0,
+        };
+      const structTuition = Number(fs.monthly_tuition_fee || 0);
+      const tuition = includeTuition
+        ? structTuition > 0
+          ? structTuition
+          : Math.max(0, Number(fallbackTuition) || 0)
+        : 0;
+      const exam = includeExam
+        ? Number(genExamOverride) > 0
+          ? Number(genExamOverride)
+          : Number(fs.examination_fee || 0)
+        : 0;
+      const admission = includeAdmission ? Number(fs.admission_fee || 0) : 0;
+      const other = includeOther ? Number(fs.other_charges || 0) : 0;
+      const customAmt = Math.max(0, Number(genCustomAmount) || 0);
+      const gross = tuition + exam + admission + other + customAmt;
+
+      if (includeTuition && structTuition <= 0 && (Number(fallbackTuition) || 0) <= 0) {
+        const cur = missingMap.get(st.class_id!) || { name: st.class_name, count: 0 };
+        cur.count++;
+        missingMap.set(st.class_id!, cur);
+      }
+
+      if (gross > 0) {
+        readyCount++;
+      } else {
+        zeroFeeCount++;
+      }
+    }
+
+    return {
+      totalMatching: classFiltered.length,
+      enrolledCount: enrolledStudents.length,
+      unassignedCount,
+      alreadyBilledStudentIds,
+      alreadyBilledCount,
+      readyCount,
+      zeroFeeCount,
+      missingStructureClasses: Array.from(missingMap.values()),
+    };
+  }, [
+    students,
+    genClassId,
+    invoices,
+    genYearBs,
+    genMonthBs,
+    genSkipExisting,
+    structures,
+    includeTuition,
+    fallbackTuition,
+    includeExam,
+    genExamOverride,
+    includeAdmission,
+    includeOther,
+    genCustomAmount,
+  ]);
 
   async function generateMonthlyInvoices(e: React.FormEvent) {
     e.preventDefault();
@@ -503,23 +698,54 @@ export function FeesClient({
       return;
     }
 
+    const effectiveTitle =
+      genTitle.trim() || `Monthly Fee — ${getBSMonthName(genMonthBs)} ${genYearBs} BS`;
+    const customLabel = genCustomLabel.trim() || 'Custom Charge';
+    const customAmt = Math.max(0, Number(genCustomAmount) || 0);
+    const batchSuffix = Date.now().toString().slice(-4);
+
     setSaving(true);
     try {
       const rows = [];
+      let skippedExisting = 0;
+      let skippedZero = 0;
+
       for (let i = 0; i < targetStudents.length; i++) {
         const st = targetStudents[i];
+        if (genSkipExisting && bulkPreview.alreadyBilledStudentIds.has(st.id)) {
+          skippedExisting++;
+          continue;
+        }
+
         const fs = getStructureForClass(st.class_id!);
-        const tuition = Number(fs.monthly_tuition_fee || 0);
+        const structTuition = Number(fs.monthly_tuition_fee || 0);
+        const tuition = includeTuition
+          ? structTuition > 0
+            ? structTuition
+            : Math.max(0, Number(fallbackTuition) || 0)
+          : 0;
+        const exam = includeExam
+          ? Number(genExamOverride) > 0
+            ? Number(genExamOverride)
+            : Number(fs.examination_fee || 0)
+          : 0;
         const admission = includeAdmission ? Number(fs.admission_fee || 0) : 0;
         const other = includeOther ? Number(fs.other_charges || 0) : 0;
-        const gross = tuition + admission + other;
-        if (gross <= 0) continue;
+        const gross = tuition + exam + admission + other + customAmt;
 
-        const { discountAmount, label } = computeStudentDiscount(st, tuition, gross);
+        if (gross <= 0) {
+          skippedZero++;
+          continue;
+        }
+
+        const { discountAmount, label } = genApplyDiscount
+          ? computeStudentDiscount(st, tuition, gross)
+          : { discountAmount: 0, label: null };
         const total = Math.max(0, gross - discountAmount);
 
         rows.push({
-          invoice_number: `INV-${genYearBs}-${String(genMonthBs).padStart(2, '0')}-${String(i + 1).padStart(3, '0')}-${st.id.slice(0, 4).toUpperCase()}`,
+          invoice_number: `INV-${genYearBs}-${String(genMonthBs).padStart(2, '0')}-${String(i + 1).padStart(3, '0')}-${st.id.slice(0, 4).toUpperCase()}-${batchSuffix}`,
+          invoice_title: effectiveTitle,
           student_id: st.id,
           class_id: st.class_id!,
           academic_session_id: currentSession.id,
@@ -528,8 +754,10 @@ export function FeesClient({
           due_date: genDueDate,
           tuition_amount: tuition,
           admission_amount: admission,
-          exam_amount: 0,
+          exam_amount: exam,
           other_amount: other,
+          custom_charge_label: customAmt > 0 ? customLabel : null,
+          custom_charge_amount: customAmt,
           discount_amount: discountAmount,
           scholarship_label: label,
           total_amount: total,
@@ -539,19 +767,28 @@ export function FeesClient({
       }
 
       if (rows.length === 0) {
-        toast.error('Please configure non-zero fee amounts in Fee Structures first.');
+        if (skippedExisting > 0 && skippedZero === 0) {
+          toast.error(
+            `All ${skippedExisting} student(s) already have a bill for ${getBSMonthName(genMonthBs)} ${genYearBs} BS. Uncheck "Skip already billed" to generate an additional bill.`
+          );
+        } else {
+          toast.error('No bills generated: configure Fee Structures or enter a Fallback Tuition / Custom Charge above 0.');
+        }
         return;
       }
 
-      const { error } = await supabase
-        .from('fee_invoices')
-        .upsert(rows, {
-          onConflict: 'student_id,academic_session_id,billing_year_bs,billing_month_bs',
-          ignoreDuplicates: true,
-        });
+      const { error } = await supabase.from('fee_invoices').insert(rows);
 
       if (error) throw error;
-      toast.success(`Generated ${rows.length} bill(s) with automatic scholarship deductions for ${getBSMonthName(genMonthBs)} ${genYearBs} BS`);
+      const skipNotes = [
+        skippedExisting > 0 ? `${skippedExisting} already billed` : '',
+        skippedZero > 0 ? `${skippedZero} missing fee structure` : '',
+      ].filter(Boolean);
+      toast.success(
+        `Generated ${rows.length} bill(s) for "${effectiveTitle}"${
+          skipNotes.length > 0 ? ` (${skipNotes.join(', ')} skipped)` : ''
+        }`
+      );
       setGenOpen(false);
       await reloadInvoicesAndPayments();
     } catch (err) {
@@ -638,12 +875,15 @@ export function FeesClient({
           receipt_number: createdPay.receipt_number,
           invoice_id: createdPay.invoice_id,
           invoice_number: invSnapshot.invoice_number,
+          invoice_title: invSnapshot.invoice_title,
           billing_month_bs: invSnapshot.billing_month_bs,
           billing_year_bs: invSnapshot.billing_year_bs,
           tuition_amount: invSnapshot.tuition_amount,
           admission_amount: invSnapshot.admission_amount,
           exam_amount: invSnapshot.exam_amount,
           other_amount: invSnapshot.other_amount,
+          custom_charge_label: invSnapshot.custom_charge_label,
+          custom_charge_amount: invSnapshot.custom_charge_amount,
           discount_amount: updatedDiscount,
           scholarship_label: updatedLabel,
           invoice_total: updatedTotal,
@@ -814,13 +1054,20 @@ export function FeesClient({
     const raw: RawEntry[] = [];
 
     for (const inv of studentInvoices) {
-      const gross = inv.tuition_amount + inv.admission_amount + inv.exam_amount + inv.other_amount;
+      const gross =
+        inv.tuition_amount +
+        inv.admission_amount +
+        inv.exam_amount +
+        inv.other_amount +
+        inv.custom_charge_amount;
       raw.push({
         id: `inv-${inv.id}`,
         sortDate: inv.created_at || inv.due_date,
         dateAd: inv.created_at ? inv.created_at.slice(0, 10) : inv.due_date,
         ref: inv.invoice_number,
-        particulars: `${getBSMonthName(inv.billing_month_bs)} ${inv.billing_year_bs} BS Fee Bill`,
+        particulars:
+          inv.invoice_title ||
+          `${getBSMonthName(inv.billing_month_bs)} ${inv.billing_year_bs} BS Fee Bill`,
         gross,
         discount: inv.discount_amount,
         scholarshipLabel: inv.scholarship_label,
@@ -872,6 +1119,7 @@ export function FeesClient({
       if (q) {
         const hit =
           i.invoice_number.toLowerCase().includes(q) ||
+          (i.invoice_title || '').toLowerCase().includes(q) ||
           i.student_name.toLowerCase().includes(q) ||
           i.student_code.toLowerCase().includes(q);
         if (!hit) return false;
@@ -906,7 +1154,7 @@ export function FeesClient({
             <FilePlus2 className="h-4 w-4 text-indigo-600" />
             New Bill
           </Button>
-          <Button onClick={() => setGenOpen(true)}>
+          <Button onClick={openBulkGenerateModal}>
             <Plus className="h-4 w-4" />
             Generate Monthly Bills
           </Button>
@@ -1346,6 +1594,7 @@ export function FeesClient({
                   <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-bold uppercase text-slate-500 dark:border-slate-800 dark:bg-slate-800/50">
                     {invoiceTable.isVisible('invoice_number') && <th className={invoiceTable.cellPadClass}>Invoice ID</th>}
                     {invoiceTable.isVisible('student') && <th className={invoiceTable.cellPadClass}>Student</th>}
+                    {invoiceTable.isVisible('title') && <th className={invoiceTable.cellPadClass}>Bill Title</th>}
                     {invoiceTable.isVisible('month') && <th className={invoiceTable.cellPadClass}>BS Month</th>}
                     {invoiceTable.isVisible('discount') && <th className={`${invoiceTable.cellPadClass} text-right`}>Discount</th>}
                     {invoiceTable.isVisible('total') && <th className={`${invoiceTable.cellPadClass} text-right`}>Net Total</th>}
@@ -1376,6 +1625,18 @@ export function FeesClient({
                             <div className="text-xs text-slate-500">
                               {inv.class_name} <span className="font-mono text-[10px] text-slate-400">{inv.student_code}</span>
                             </div>
+                          </td>
+                        )}
+                        {invoiceTable.isVisible('title') && (
+                          <td className={invoiceTable.cellPadClass}>
+                            <div className="font-medium text-slate-800 dark:text-slate-200">
+                              {inv.invoice_title || `${getBSMonthName(inv.billing_month_bs)} ${inv.billing_year_bs} BS Fee`}
+                            </div>
+                            {inv.custom_charge_amount > 0 && inv.custom_charge_label && (
+                              <div className="text-[11px] text-slate-500">
+                                +{inv.custom_charge_label}: {formatNPR(inv.custom_charge_amount, currency)}
+                              </div>
+                            )}
                           </td>
                         )}
                         {invoiceTable.isVisible('month') && (
@@ -1581,9 +1842,14 @@ export function FeesClient({
                 <CardHeader>
                   <div className="flex items-center justify-between">
                     <CardTitle>{c.name}</CardTitle>
-                    <Badge>{c.short_code}</Badge>
+                    <div className="flex items-center gap-1.5">
+                      {Number(st.monthly_tuition_fee || 0) <= 0 && (
+                        <Badge variant="warning">Not Configured</Badge>
+                      )}
+                      <Badge>{c.short_code}</Badge>
+                    </div>
                   </div>
-                  <CardDescription>Default monthly &amp; admission fee rates for {currentSession?.name || 'current session'}</CardDescription>
+                  <CardDescription>Default monthly, admission &amp; exam fee rates for {currentSession?.name || 'current session'}</CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-3">
                   <div className="grid grid-cols-2 gap-3">
@@ -1618,7 +1884,7 @@ export function FeesClient({
                       />
                     </div>
                     <div>
-                      <label className="mb-1 block text-xs font-bold">Miscellaneous / Annual ({currency})</label>
+                      <label className="mb-1 block text-xs font-bold">Examination Fee ({currency})</label>
                       <Input
                         type="number"
                         min={0}
@@ -1646,49 +1912,201 @@ export function FeesClient({
       <Dialog
         open={genOpen}
         onOpenChange={setGenOpen}
-        title="Generate Monthly Fee Bills"
-        description="Automatically applies each student's configured scholarship or fixed discount."
-        maxWidthClass="max-w-md"
+        title="Generate Monthly / Bulk Fee Bills"
+        description="Customize bill title, fee components (Tuition, Exam Fee, Custom Charges), and scholarship rules."
+        maxWidthClass="max-w-xl"
       >
         <form onSubmit={generateMonthlyInvoices} className="space-y-4">
           <div>
-            <label className="mb-1 block text-xs font-bold">Target Class</label>
-            <Select value={genClassId} onChange={(e) => setGenClassId(e.target.value)}>
-              <option value="ALL">All Classes (PG to Grade One)</option>
-              {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-            </Select>
+            <label className="mb-1 block text-xs font-bold">Bill Title *</label>
+            <Input
+              required
+              value={genTitle}
+              onChange={(e) => {
+                setGenTitleEdited(true);
+                setGenTitle(e.target.value);
+              }}
+              placeholder="e.g. Monthly Fee — Baisakh 2083 BS or First Term Exam Fee"
+            />
           </div>
-          <div className="grid grid-cols-2 gap-3">
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div>
+              <label className="mb-1 block text-xs font-bold">Target Class</label>
+              <Select value={genClassId} onChange={(e) => setGenClassId(e.target.value)}>
+                <option value="ALL">All Classes ({students.filter((s) => s.class_id).length})</option>
+                {classes.map((c) => (
+                  <option key={c.id} value={c.id}>{c.name}</option>
+                ))}
+              </Select>
+            </div>
             <div>
               <label className="mb-1 block text-xs font-bold">BS Year</label>
-              <Select value={genYearBs} onChange={(e) => setGenYearBs(Number(e.target.value))}>
+              <Select
+                value={genYearBs}
+                onChange={(e) => {
+                  const y = Number(e.target.value);
+                  setGenYearBs(y);
+                  if (!genTitleEdited) {
+                    setGenTitle(`Monthly Fee — ${getBSMonthName(genMonthBs)} ${y} BS`);
+                  }
+                }}
+              >
                 {[2082, 2083, 2084, 2085].map((y) => <option key={y} value={y}>{y} BS</option>)}
               </Select>
             </div>
             <div>
               <label className="mb-1 block text-xs font-bold">BS Month</label>
-              <Select value={genMonthBs} onChange={(e) => setGenMonthBs(Number(e.target.value))}>
+              <Select
+                value={genMonthBs}
+                onChange={(e) => {
+                  const m = Number(e.target.value);
+                  setGenMonthBs(m);
+                  if (!genTitleEdited) {
+                    setGenTitle(`Monthly Fee — ${getBSMonthName(m)} ${genYearBs} BS`);
+                  }
+                }}
+              >
                 {BS_MONTHS.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
               </Select>
             </div>
           </div>
+
           <div>
             <label className="mb-1 block text-xs font-bold">Due Date (BS)</label>
             <BSDatePicker value={genDueDate} onChange={setGenDueDate} />
           </div>
-          <div className="space-y-2 rounded-xl border border-slate-200 p-3 text-sm dark:border-slate-800">
-            <label className="flex items-center gap-2">
-              <input type="checkbox" checked={includeOther} onChange={(e) => setIncludeOther(e.target.checked)} />
-              Include Other Monthly Charges
-            </label>
-            <label className="flex items-center gap-2">
-              <input type="checkbox" checked={includeAdmission} onChange={(e) => setIncludeAdmission(e.target.checked)} />
-              Include Admission Fee (New Admissions)
-            </label>
+
+          <div className="space-y-3 rounded-xl border border-slate-200 p-3.5 text-sm dark:border-slate-800">
+            <p className="text-xs font-bold uppercase tracking-wider text-slate-500">Fee Components &amp; Overrides</p>
+
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <label className="flex items-center gap-2">
+                <input type="checkbox" checked={includeTuition} onChange={(e) => setIncludeTuition(e.target.checked)} />
+                <span>Monthly Tuition Fee</span>
+              </label>
+              <label className="flex items-center gap-2">
+                <input type="checkbox" checked={includeOther} onChange={(e) => setIncludeOther(e.target.checked)} />
+                <span>Other Monthly Charges</span>
+              </label>
+              <label className="flex items-center gap-2">
+                <input type="checkbox" checked={includeExam} onChange={(e) => setIncludeExam(e.target.checked)} />
+                <span>Examination Fee</span>
+              </label>
+              <label className="flex items-center gap-2">
+                <input type="checkbox" checked={includeAdmission} onChange={(e) => setIncludeAdmission(e.target.checked)} />
+                <span>Admission Fee</span>
+              </label>
+            </div>
+
+            {includeTuition && (
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">
+                  Fallback Tuition for Unconfigured Classes ({currency})
+                </label>
+                <Input
+                  type="number"
+                  min={0}
+                  value={fallbackTuition}
+                  onChange={(e) => setFallbackTuition(Number(e.target.value))}
+                  placeholder="0 (used when class fee structure has Rs. 0 tuition)"
+                />
+              </div>
+            )}
+
+            {includeExam && (
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">
+                  Exam Fee Override ({currency}) — leave 0 to use class Fee Structure
+                </label>
+                <Input
+                  type="number"
+                  min={0}
+                  value={genExamOverride}
+                  onChange={(e) => setGenExamOverride(Number(e.target.value))}
+                  placeholder="0"
+                />
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 gap-2 border-t border-slate-100 pt-2.5 dark:border-slate-800">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">
+                  Extra Custom Charge Title
+                </label>
+                <Input
+                  value={genCustomLabel}
+                  onChange={(e) => setGenCustomLabel(e.target.value)}
+                  placeholder="e.g. Sports / Tour / Books"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">
+                  Custom Amount ({currency})
+                </label>
+                <Input
+                  type="number"
+                  min={0}
+                  value={genCustomAmount}
+                  onChange={(e) => setGenCustomAmount(Number(e.target.value))}
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-2 border-t border-slate-100 pt-2.5 text-xs dark:border-slate-800 sm:grid-cols-2">
+              <label className="flex items-center gap-2 font-medium">
+                <input type="checkbox" checked={genApplyDiscount} onChange={(e) => setGenApplyDiscount(e.target.checked)} />
+                Apply student scholarships/discounts
+              </label>
+              <label className="flex items-center gap-2 font-medium">
+                <input type="checkbox" checked={genSkipExisting} onChange={(e) => setGenSkipExisting(e.target.checked)} />
+                Skip students already billed this month
+              </label>
+            </div>
           </div>
+
+          {/* Live Generation Preview & Missing Structure Warnings */}
+          <div className="space-y-2 rounded-xl border border-indigo-200 bg-indigo-50/50 p-3 text-xs dark:border-indigo-900/50 dark:bg-indigo-950/20">
+            <div className="flex flex-wrap items-center justify-between gap-2 font-bold text-slate-800 dark:text-slate-200">
+              <span>Preview: {bulkPreview.enrolledCount} enrolled student(s) matched</span>
+              <span className="text-indigo-700 dark:text-indigo-300">
+                Ready to bill: {bulkPreview.readyCount}
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-3 text-[11px] text-slate-600 dark:text-slate-400">
+              {genSkipExisting && bulkPreview.alreadyBilledCount > 0 && (
+                <span>Already billed this month (skipped): <strong>{bulkPreview.alreadyBilledCount}</strong></span>
+              )}
+              {bulkPreview.zeroFeeCount > 0 && (
+                <span className="text-amber-700 dark:text-amber-300">
+                  Zero total fee (skipped): <strong>{bulkPreview.zeroFeeCount}</strong>
+                </span>
+              )}
+              {bulkPreview.unassignedCount > 0 && (
+                <span className="text-rose-600">
+                  Unassigned class: <strong>{bulkPreview.unassignedCount}</strong>
+                </span>
+              )}
+            </div>
+            {bulkPreview.missingStructureClasses.length > 0 && (
+              <div className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 p-2 text-[11px] text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+                <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                <div>
+                  Missing Monthly Tuition in Fee Structures for:{' '}
+                  <strong>
+                    {bulkPreview.missingStructureClasses.map((m) => `${m.name} (${m.count})`).join(', ')}
+                  </strong>
+                  . Enter a <strong>Fallback Tuition</strong> above or configure them in the <strong>Fee Structures</strong> tab.
+                </div>
+              </div>
+            )}
+          </div>
+
           <div className="flex justify-end gap-2">
             <Button type="button" variant="outline" onClick={() => setGenOpen(false)}>Cancel</Button>
-            <Button type="submit" disabled={saving}>{saving ? 'Generating...' : 'Generate Bills'}</Button>
+            <Button type="submit" disabled={saving || bulkPreview.readyCount === 0}>
+              {saving ? 'Generating...' : `Generate ${bulkPreview.readyCount} Bill${bulkPreview.readyCount === 1 ? '' : 's'}`}
+            </Button>
           </div>
         </form>
       </Dialog>
@@ -1698,8 +2116,8 @@ export function FeesClient({
         open={singleOpen}
         onOpenChange={setSingleOpen}
         title="Create Student Fee Bill"
-        description="Pre-fills class fees and student scholarship/discount; adjust amounts if needed."
-        maxWidthClass="max-w-lg"
+        description="Customize bill title, fee components (Tuition, Admission, Exam, Custom), and discounts."
+        maxWidthClass="max-w-xl"
       >
         <form onSubmit={createSingleBill} className="space-y-4">
           <div>
@@ -1714,7 +2132,39 @@ export function FeesClient({
             </Select>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div>
+            <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+              <label className="text-xs font-bold">Invoice Title *</label>
+              <div className="flex flex-wrap gap-1">
+                {(
+                  [
+                    ['monthly', 'Monthly'],
+                    ['exam', 'Exam Fee'],
+                    ['admission', 'Admission'],
+                    ['books', 'Books & Uniform'],
+                    ['transport', 'Transport'],
+                  ] as const
+                ).map(([key, label]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => applySingleBillPreset(key)}
+                    className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-bold text-slate-600 transition hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 cursor-pointer"
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <Input
+              required
+              value={sbTitle}
+              onChange={(e) => setSbTitle(e.target.value)}
+              placeholder="e.g. Monthly Fee, First Term Exam Fee, Uniform & Books"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div>
               <label className="mb-1 block text-xs font-bold">BS Year</label>
               <Select value={sbYearBs} onChange={(e) => setSbYearBs(Number(e.target.value))}>
@@ -1727,14 +2177,13 @@ export function FeesClient({
                 {BS_MONTHS.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
               </Select>
             </div>
+            <div>
+              <label className="mb-1 block text-xs font-bold">Due Date (BS)</label>
+              <BSDatePicker value={sbDueDate} onChange={setSbDueDate} />
+            </div>
           </div>
 
-          <div>
-            <label className="mb-1 block text-xs font-bold">Due Date (BS)</label>
-            <BSDatePicker value={sbDueDate} onChange={setSbDueDate} />
-          </div>
-
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             <div>
               <label className="mb-1 block text-xs font-bold">Tuition ({currency})</label>
               <Input type="number" min={0} value={sbTuition} onChange={(e) => setSbTuition(Number(e.target.value))} />
@@ -1744,8 +2193,32 @@ export function FeesClient({
               <Input type="number" min={0} value={sbAdmission} onChange={(e) => setSbAdmission(Number(e.target.value))} />
             </div>
             <div>
+              <label className="mb-1 block text-xs font-bold">Exam Fee ({currency})</label>
+              <Input type="number" min={0} value={sbExam} onChange={(e) => setSbExam(Number(e.target.value))} />
+            </div>
+            <div>
               <label className="mb-1 block text-xs font-bold">Other ({currency})</label>
               <Input type="number" min={0} value={sbOther} onChange={(e) => setSbOther(Number(e.target.value))} />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 rounded-xl border border-slate-200 bg-slate-50/50 p-3 dark:border-slate-800 dark:bg-slate-800/30">
+            <div>
+              <label className="mb-1 block text-xs font-bold">Custom Charge Title</label>
+              <Input
+                value={sbCustomLabel}
+                onChange={(e) => setSbCustomLabel(e.target.value)}
+                placeholder="e.g. Books / Bus / Lab"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-bold">Custom Amount ({currency})</label>
+              <Input
+                type="number"
+                min={0}
+                value={sbCustomAmount}
+                onChange={(e) => setSbCustomAmount(Number(e.target.value))}
+              />
             </div>
           </div>
 
@@ -1763,7 +2236,7 @@ export function FeesClient({
           <div className="flex items-center justify-between rounded-xl bg-slate-100 px-4 py-3 text-sm font-bold dark:bg-slate-800">
             <span>Net Billable Amount:</span>
             <span className="text-lg text-indigo-600 dark:text-indigo-400">
-              {formatNPR(Math.max(0, sbTuition + sbAdmission + sbOther - sbDiscount), currency)}
+              {formatNPR(Math.max(0, sbTuition + sbAdmission + sbExam + sbOther + sbCustomAmount - sbDiscount), currency)}
             </span>
           </div>
 
@@ -1793,6 +2266,9 @@ export function FeesClient({
             <form onSubmit={handleRecordPayment} className="space-y-4">
               <div className="rounded-xl bg-slate-50 p-3.5 text-sm dark:bg-slate-800">
                 <p className="font-bold">{payInvoice.student_name} ({payInvoice.student_code})</p>
+                {payInvoice.invoice_title && (
+                  <p className="text-xs font-semibold text-indigo-600 dark:text-indigo-400">{payInvoice.invoice_title}</p>
+                )}
                 <p className="text-xs text-slate-500">
                   {payInvoice.invoice_number} • {getBSMonthName(payInvoice.billing_month_bs)} {payInvoice.billing_year_bs} BS
                 </p>
@@ -1898,7 +2374,8 @@ export function FeesClient({
             printPayment.tuition_amount +
             printPayment.admission_amount +
             printPayment.exam_amount +
-            printPayment.other_amount;
+            printPayment.other_amount +
+            printPayment.custom_charge_amount;
           const grossSubtotal = grossSum > 0 ? grossSum : printPayment.invoice_total + printPayment.discount_amount;
           return (
             <div>
@@ -1933,6 +2410,11 @@ export function FeesClient({
                       {printPayment.billing_month_bs ? `${getBSMonthName(printPayment.billing_month_bs)} ${printPayment.billing_year_bs} BS` : '-'}
                     </strong>
                   </div>
+                  {printPayment.invoice_title && (
+                    <div className="col-span-2 border-t border-slate-200 pt-1">
+                      <span className="text-slate-500">Bill Title:</span> <strong>{printPayment.invoice_title}</strong>
+                    </div>
+                  )}
                 </div>
 
                 <table className="w-full text-sm">
@@ -1950,10 +2432,16 @@ export function FeesClient({
                       <tr><td className="py-1.5">Admission Fee</td><td className="py-1.5 text-right">{formatNPR(printPayment.admission_amount, currency)}</td></tr>
                     )}
                     {printPayment.exam_amount > 0 && (
-                      <tr><td className="py-1.5">Annual / Misc Fee</td><td className="py-1.5 text-right">{formatNPR(printPayment.exam_amount, currency)}</td></tr>
+                      <tr><td className="py-1.5">Examination Fee</td><td className="py-1.5 text-right">{formatNPR(printPayment.exam_amount, currency)}</td></tr>
                     )}
                     {printPayment.other_amount > 0 && (
                       <tr><td className="py-1.5">Other Monthly Charges</td><td className="py-1.5 text-right">{formatNPR(printPayment.other_amount, currency)}</td></tr>
+                    )}
+                    {printPayment.custom_charge_amount > 0 && (
+                      <tr>
+                        <td className="py-1.5">{printPayment.custom_charge_label || 'Custom Charge'}</td>
+                        <td className="py-1.5 text-right">{formatNPR(printPayment.custom_charge_amount, currency)}</td>
+                      </tr>
                     )}
                     <tr className="bg-slate-50/70 font-semibold">
                       <td className="py-1.5 pl-2">Gross Fee Subtotal</td>

@@ -115,6 +115,7 @@ export interface FeeStructure {
 export interface FeeInvoice {
   id: string;
   invoice_number: string;
+  invoice_title: string | null;
   student_id: string;
   class_id: string;
   academic_session_id: string;
@@ -125,6 +126,8 @@ export interface FeeInvoice {
   admission_amount: number;
   exam_amount: number;
   other_amount: number;
+  custom_charge_label: string | null;
+  custom_charge_amount: number;
   discount_amount: number;
   scholarship_label: string | null;
   total_amount: number;
