@@ -1,0 +1,17 @@
+# Dependencies
+node_modules/
+
+# Next.js build output
+.next/
+out/
+
+# Local SQLite database
+data/
+
+# Logs & OS files
+*.log
+.DS_Store
+Thumbs.db
+
+# Environment variables
+.env*

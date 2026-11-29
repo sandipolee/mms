@@ -1,0 +1,20 @@
+{
+  "name": "mms",
+  "version": "1.0.0",
+  "description": "Montessori Management System (Next.js) for PG, LKG, UKG, and Class 1",
+  "type": "module",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "next lint"
+  },
+  "dependencies": {
+    "@tailwindcss/postcss": "^4.1.7",
+    "lucide-react": "^0.511.0",
+    "next": "^16.0.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "tailwindcss": "^4.1.7"
+  }
+}
