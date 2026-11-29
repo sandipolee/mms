@@ -1,12 +1,32 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { Download, Printer } from 'lucide-react';
-import { adToBs, getBSMonthName } from '@/lib/nepali-date';
+import {
+  Download,
+  Printer,
+  Users,
+  UserPlus,
+  Award,
+  Wallet,
+  AlertCircle,
+  Receipt,
+  Search,
+  RotateCcw,
+} from 'lucide-react';
+import {
+  ResponsiveContainer,
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  Tooltip,
+  CartesianGrid,
+} from 'recharts';
+import { adToBs, getBSMonthName, getTodayBS } from '@/lib/nepali-date';
 import { exportToCsv, formatNPR } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Select, Input } from '@/components/ui/input';
-import { Card } from '@/components/ui/card';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import type { AcademicSession, DiscountType, SchoolClass } from '@/types/database';
 
@@ -71,51 +91,193 @@ export function ReportsClient({
     payment_method: string;
   }[];
 }) {
+  const todayBs = getTodayBS();
   const [reportType, setReportType] = useState<ReportType>('students_by_class');
+  const [search, setSearch] = useState('');
   const [classFilter, setClassFilter] = useState('ALL');
   const [sessionFilter, setSessionFilter] = useState('ALL');
   const [studentFilter, setStudentFilter] = useState('ALL');
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
 
-  const filteredStudents = useMemo(
-    () =>
-      students.filter((s) => {
-        if (classFilter !== 'ALL' && s.class_id !== classFilter) return false;
-        if (sessionFilter !== 'ALL' && s.session_id !== sessionFilter) return false;
-        if (studentFilter !== 'ALL' && s.id !== studentFilter) return false;
-        if (reportType === 'scholarships' && (s.discount_type === 'None' || s.discount_value <= 0)) return false;
-        if (fromDate && s.admission_date_ad < fromDate) return false;
-        if (toDate && s.admission_date_ad > toDate) return false;
-        return true;
-      }),
-    [students, classFilter, sessionFilter, studentFilter, fromDate, toDate, reportType]
-  );
+  const studentClassMap = useMemo(() => {
+    const m = new Map<string, string | null>();
+    for (const s of students) m.set(s.id, s.class_id);
+    return m;
+  }, [students]);
 
-  const filteredInvoices = useMemo(
-    () =>
-      invoices.filter((i) => {
-        if (classFilter !== 'ALL' && i.class_id !== classFilter) return false;
-        if (studentFilter !== 'ALL' && i.student_id !== studentFilter) return false;
-        if (reportType === 'outstanding_fees' && i.balance_amount <= 0) return false;
-        return true;
-      }),
-    [invoices, classFilter, studentFilter, reportType]
-  );
+  const filteredStudents = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return students.filter((s) => {
+      if (classFilter !== 'ALL' && s.class_id !== classFilter) return false;
+      if (sessionFilter !== 'ALL' && s.session_id !== sessionFilter) return false;
+      if (studentFilter !== 'ALL' && s.id !== studentFilter) return false;
+      if (reportType === 'scholarships' && (s.discount_type === 'None' || s.discount_value <= 0)) return false;
+      if (fromDate && s.admission_date_ad < fromDate) return false;
+      if (toDate && s.admission_date_ad > toDate) return false;
+      if (q && !s.full_name.toLowerCase().includes(q) && !s.student_code.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [students, classFilter, sessionFilter, studentFilter, fromDate, toDate, reportType, search]);
 
-  const filteredPayments = useMemo(
-    () =>
-      payments.filter((p) => {
-        if (studentFilter !== 'ALL' && p.student_id !== studentFilter) return false;
-        if (fromDate && p.payment_date < fromDate) return false;
-        if (toDate && p.payment_date > toDate) return false;
-        return true;
-      }),
-    [payments, studentFilter, fromDate, toDate]
-  );
+  const filteredInvoices = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return invoices.filter((i) => {
+      if (classFilter !== 'ALL' && i.class_id !== classFilter) return false;
+      if (studentFilter !== 'ALL' && i.student_id !== studentFilter) return false;
+      if (reportType === 'outstanding_fees' && i.balance_amount <= 0) return false;
+      if (q && !i.student_name.toLowerCase().includes(q) && !i.invoice_number.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [invoices, classFilter, studentFilter, reportType, search]);
+
+  const filteredPayments = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return payments.filter((p) => {
+      if (classFilter !== 'ALL' && studentClassMap.get(p.student_id) !== classFilter) return false;
+      if (studentFilter !== 'ALL' && p.student_id !== studentFilter) return false;
+      if (fromDate && p.payment_date < fromDate) return false;
+      if (toDate && p.payment_date > toDate) return false;
+      if (q && !p.student_name.toLowerCase().includes(q) && !p.receipt_number.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [payments, classFilter, studentClassMap, studentFilter, fromDate, toDate, search]);
+
+  // Global counts for the 6-card selector
+  const selectorCards: {
+    id: ReportType;
+    title: string;
+    metric: string;
+    icon: React.ComponentType<{ className?: string }>;
+    accent: string;
+  }[] = useMemo(() => {
+    const schCount = students.filter((s) => s.discount_type !== 'None' && s.discount_value > 0).length;
+    const totalCol = payments.reduce((s, p) => s + p.amount_paid, 0);
+    const totalDue = invoices.reduce((s, i) => s + i.balance_amount, 0);
+    return [
+      {
+        id: 'students_by_class',
+        title: 'Student List',
+        metric: `${students.length} students`,
+        icon: Users,
+        accent: 'text-indigo-600 bg-indigo-50 dark:bg-indigo-950/60',
+      },
+      {
+        id: 'admissions',
+        title: 'Admissions',
+        metric: `${students.filter((s) => s.status === 'Active').length} active`,
+        icon: UserPlus,
+        accent: 'text-violet-600 bg-violet-50 dark:bg-violet-950/60',
+      },
+      {
+        id: 'scholarships',
+        title: 'Scholarships',
+        metric: `${schCount} awarded`,
+        icon: Award,
+        accent: 'text-amber-600 bg-amber-50 dark:bg-amber-950/60',
+      },
+      {
+        id: 'monthly_collection',
+        title: 'Fee Collection',
+        metric: formatNPR(totalCol, currency),
+        icon: Wallet,
+        accent: 'text-emerald-600 bg-emerald-50 dark:bg-emerald-950/60',
+      },
+      {
+        id: 'outstanding_fees',
+        title: 'Outstanding Dues',
+        metric: formatNPR(totalDue, currency),
+        icon: AlertCircle,
+        accent: 'text-rose-600 bg-rose-50 dark:bg-rose-950/60',
+      },
+      {
+        id: 'payment_history',
+        title: 'Payment Receipts',
+        metric: `${payments.length} receipts`,
+        icon: Receipt,
+        accent: 'text-sky-600 bg-sky-50 dark:bg-sky-950/60',
+      },
+    ];
+  }, [students, payments, invoices, currency]);
+
+  // Dynamic KPIs + Chart Data for current report
+  const isStudentReport =
+    reportType === 'students_by_class' || reportType === 'admissions' || reportType === 'scholarships';
+  const isOutstanding = reportType === 'outstanding_fees';
+
+  const kpis = useMemo(() => {
+    if (isStudentReport) {
+      const activeCount = filteredStudents.filter((s) => s.status === 'Active').length;
+      const schCount = filteredStudents.filter(
+        (s) => s.discount_type !== 'None' && s.discount_value > 0
+      ).length;
+      return [
+        { label: 'Matched Students', value: String(filteredStudents.length), tone: 'text-slate-900 dark:text-white' },
+        { label: 'Active Status', value: String(activeCount), tone: 'text-emerald-600' },
+        { label: 'With Scholarship', value: String(schCount), tone: 'text-amber-600' },
+        { label: 'Classes Covered', value: String(new Set(filteredStudents.map((s) => s.class_name)).size), tone: 'text-indigo-600' },
+      ];
+    }
+    if (isOutstanding) {
+      const totalNet = filteredInvoices.reduce((s, i) => s + i.total_amount, 0);
+      const totalDisc = filteredInvoices.reduce((s, i) => s + i.discount_amount, 0);
+      const totalPaid = filteredInvoices.reduce((s, i) => s + i.paid_amount, 0);
+      const totalBal = filteredInvoices.reduce((s, i) => s + i.balance_amount, 0);
+      return [
+        { label: 'Due Invoices', value: String(filteredInvoices.length), tone: 'text-slate-900 dark:text-white' },
+        { label: 'Discounts Applied', value: formatNPR(totalDisc, currency), tone: 'text-amber-600' },
+        { label: 'Partial Paid', value: formatNPR(totalPaid, currency), tone: 'text-emerald-600' },
+        { label: 'Total Balance Due', value: formatNPR(totalBal, currency), tone: 'text-rose-600' },
+      ];
+    }
+    const totalAmt = filteredPayments.reduce((s, p) => s + p.amount_paid, 0);
+    const cashAmt = filteredPayments
+      .filter((p) => p.payment_method === 'Cash')
+      .reduce((s, p) => s + p.amount_paid, 0);
+    const digitalAmt = totalAmt - cashAmt;
+    return [
+      { label: 'Total Receipts', value: String(filteredPayments.length), tone: 'text-slate-900 dark:text-white' },
+      { label: 'Total Collected', value: formatNPR(totalAmt, currency), tone: 'text-emerald-600' },
+      { label: 'Cash Payments', value: formatNPR(cashAmt, currency), tone: 'text-indigo-600' },
+      { label: 'Digital / Bank / Cheque', value: formatNPR(digitalAmt, currency), tone: 'text-violet-600' },
+    ];
+  }, [isStudentReport, isOutstanding, filteredStudents, filteredInvoices, filteredPayments, currency]);
+
+  const chartData = useMemo(() => {
+    if (isStudentReport) {
+      return classes.map((c) => ({
+        label: c.short_code,
+        value: filteredStudents.filter((s) => s.class_id === c.id).length,
+      }));
+    }
+    if (isOutstanding) {
+      return classes.map((c) => ({
+        label: c.short_code,
+        value: filteredInvoices
+          .filter((i) => i.class_id === c.id)
+          .reduce((s, i) => s + i.balance_amount, 0),
+      }));
+    }
+    const methods = ['Cash', 'QR / Digital', 'Bank Transfer', 'Cheque'];
+    return methods.map((m) => ({
+      label: m,
+      value: filteredPayments
+        .filter((p) => p.payment_method === m)
+        .reduce((s, p) => s + p.amount_paid, 0),
+    }));
+  }, [isStudentReport, isOutstanding, classes, filteredStudents, filteredInvoices, filteredPayments]);
+
+  function resetFilters() {
+    setSearch('');
+    setClassFilter('ALL');
+    setSessionFilter('ALL');
+    setStudentFilter('ALL');
+    setFromDate('');
+    setToDate('');
+  }
 
   function handleExport() {
-    if (reportType === 'students_by_class' || reportType === 'admissions' || reportType === 'scholarships') {
+    if (isStudentReport) {
       exportToCsv(
         `${reportType}.csv`,
         ['Student ID', 'Name', 'Class', 'Session', 'Admission (BS)', 'Scholarship', 'Discount Type', 'Discount Value', 'Status'],
@@ -131,7 +293,7 @@ export function ReportsClient({
           s.status,
         ])
       );
-    } else if (reportType === 'outstanding_fees') {
+    } else if (isOutstanding) {
       exportToCsv(
         'outstanding-fees.csv',
         ['Invoice', 'Student', 'Class', 'BS Month', 'Discount', 'Net Total', 'Paid', 'Balance'],
@@ -161,168 +323,288 @@ export function ReportsClient({
     }
   }
 
+  const activeCard = selectorCards.find((c) => c.id === reportType)!;
+
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
+      {/* Header */}
       <div className="no-print flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-extrabold tracking-tight">School Reports</h1>
+          <h1 className="text-2xl font-extrabold tracking-tight">Reports &amp; Analytics</h1>
           <p className="text-sm text-slate-500 dark:text-slate-400">
-            Student, scholarship, billing, and collection reports with Print/PDF &amp; CSV export
+            Interactive school, scholarship, and financial reports with visual breakdown &amp; PDF/CSV export
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button variant="outline" onClick={handleExport}>
             <Download className="h-4 w-4" /> Export CSV
           </Button>
           <Button onClick={() => window.print()}>
-            <Printer className="h-4 w-4" /> Print / PDF
+            <Printer className="h-4 w-4" /> Print / Save PDF
           </Button>
         </div>
       </div>
 
-      {/* Filters */}
-      <Card className="no-print grid grid-cols-1 gap-3 p-4 md:grid-cols-6">
-        <Select value={reportType} onChange={(e) => setReportType(e.target.value as ReportType)} className="md:col-span-2">
-          <option value="students_by_class">1. Student List by Class</option>
-          <option value="admissions">2. Admission Report</option>
-          <option value="scholarships">3. Scholarship &amp; Discount Report</option>
-          <option value="monthly_collection">4. Monthly Fee Collection</option>
-          <option value="outstanding_fees">5. Outstanding Fee Report</option>
-          <option value="payment_history">6. Student Payment History</option>
-        </Select>
+      {/* 6-Card Visual Report Selector */}
+      <div className="no-print grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+        {selectorCards.map((card) => {
+          const Icon = card.icon;
+          const selected = reportType === card.id;
+          return (
+            <button
+              key={card.id}
+              type="button"
+              onClick={() => setReportType(card.id)}
+              className={`flex flex-col justify-between rounded-2xl border p-4 text-left transition cursor-pointer ${
+                selected
+                  ? 'border-indigo-600 bg-indigo-50/70 ring-2 ring-indigo-600/20 dark:border-indigo-500 dark:bg-indigo-950/40'
+                  : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/60 dark:border-slate-800 dark:bg-slate-900 dark:hover:bg-slate-800/50'
+              }`}
+            >
+              <div className={`w-fit rounded-xl p-2 ${card.accent}`}>
+                <Icon className="h-4 w-4" />
+              </div>
+              <div className="mt-3">
+                <p className="text-xs font-bold text-slate-500 dark:text-slate-400">{card.title}</p>
+                <p className="mt-0.5 truncate text-sm font-extrabold text-slate-900 dark:text-white">
+                  {card.metric}
+                </p>
+              </div>
+            </button>
+          );
+        })}
+      </div>
 
-        <Select value={classFilter} onChange={(e) => setClassFilter(e.target.value)}>
-          <option value="ALL">All Classes</option>
-          {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-        </Select>
-
-        <Select value={sessionFilter} onChange={(e) => setSessionFilter(e.target.value)}>
-          <option value="ALL">All Sessions</option>
-          {sessions.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-        </Select>
-
-        <Select value={studentFilter} onChange={(e) => setStudentFilter(e.target.value)}>
-          <option value="ALL">All Students</option>
-          {students.map((s) => <option key={s.id} value={s.id}>{s.full_name}</option>)}
-        </Select>
-
-        <div className="flex gap-1">
-          <Input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} title="From (AD)" />
-          <Input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} title="To (AD)" />
+      {/* Filter Bar */}
+      <Card className="no-print p-4">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-7">
+          <div className="relative md:col-span-2">
+            <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <Input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search student, ID, invoice, receipt..."
+              className="pl-9"
+            />
+          </div>
+          <Select value={classFilter} onChange={(e) => setClassFilter(e.target.value)}>
+            <option value="ALL">All Classes</option>
+            {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </Select>
+          <Select value={sessionFilter} onChange={(e) => setSessionFilter(e.target.value)}>
+            <option value="ALL">All Sessions</option>
+            {sessions.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+          </Select>
+          <Select value={studentFilter} onChange={(e) => setStudentFilter(e.target.value)}>
+            <option value="ALL">All Students</option>
+            {students.map((s) => <option key={s.id} value={s.id}>{s.full_name}</option>)}
+          </Select>
+          <div className="flex gap-1 md:col-span-2">
+            <Input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} title="From Date (AD)" />
+            <Input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} title="To Date (AD)" />
+            <Button variant="ghost" size="icon" onClick={resetFilters} title="Reset Filters">
+              <RotateCcw className="h-4 w-4" />
+            </Button>
+          </div>
         </div>
       </Card>
 
-      {/* Printable Report Table */}
-      <Card id="printable-document" className="overflow-hidden p-6">
-        <div className="mb-4 border-b border-slate-200 pb-3 dark:border-slate-800">
-          <h2 className="text-lg font-extrabold">{schoolName}</h2>
-          <p className="text-xs uppercase tracking-wider text-slate-500">
-            Report: {reportType.replace(/_/g, ' ')}
-          </p>
+      {/* Dynamic KPI Strip + Chart */}
+      <div className="no-print grid grid-cols-1 gap-5 lg:grid-cols-12">
+        <div className="grid grid-cols-2 gap-3 lg:col-span-5">
+          {kpis.map((k) => (
+            <Card key={k.label} className="flex flex-col justify-center p-4">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">{k.label}</p>
+              <p className={`mt-1.5 text-xl font-extrabold ${k.tone}`}>{k.value}</p>
+            </Card>
+          ))}
         </div>
 
-        {(reportType === 'students_by_class' || reportType === 'admissions' || reportType === 'scholarships') && (
-          <table className="w-full text-left text-sm">
-            <thead>
-              <tr className="border-b border-slate-200 text-xs font-bold uppercase text-slate-500">
-                <th className="py-2">ID</th>
-                <th className="py-2">Student Name</th>
-                <th className="py-2">Class</th>
-                <th className="py-2">Admission (BS)</th>
-                <th className="py-2">Scholarship / Discount</th>
-                <th className="py-2">Status</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {filteredStudents.length === 0 ? (
-                <tr><td colSpan={6} className="py-8 text-center text-slate-400">No matching records.</td></tr>
-              ) : (
-                filteredStudents.map((s) => (
-                  <tr key={s.id}>
-                    <td className="py-2 font-semibold">{s.student_code}</td>
-                    <td className="py-2 font-bold">{s.full_name}</td>
-                    <td className="py-2">{s.class_name}</td>
-                    <td className="py-2">{adToBs(s.admission_date_ad).readable} BS</td>
-                    <td className="py-2">
-                      {s.discount_type !== 'None' && s.discount_value > 0 ? (
-                        <Badge variant="warning">
-                          {s.discount_type === 'Percentage' ? `${s.discount_value}%` : formatNPR(s.discount_value, currency)}{' '}
-                          • {s.scholarship_name || 'Discount'}
-                        </Badge>
-                      ) : (
-                        <span className="text-xs text-slate-400">Standard</span>
-                      )}
+        <Card className="lg:col-span-7">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm">{activeCard.title} Breakdown</CardTitle>
+            <CardDescription>
+              {isStudentReport
+                ? 'Filtered student count by class'
+                : isOutstanding
+                ? `Outstanding dues (${currency}) by class`
+                : `Collected amount (${currency}) by payment mode`}
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="h-44 pt-0">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={chartData}>
+                <CartesianGrid strokeDasharray="3 3" opacity={0.18} />
+                <XAxis dataKey="label" fontSize={11} />
+                <YAxis fontSize={11} allowDecimals={false} />
+                <Tooltip />
+                <Bar
+                  dataKey="value"
+                  fill={isOutstanding ? '#e11d48' : isStudentReport ? '#4f46e5' : '#10b981'}
+                  radius={[6, 6, 0, 0]}
+                />
+              </BarChart>
+            </ResponsiveContainer>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Printable Report Table */}
+      <Card id="printable-document" className="overflow-hidden p-6">
+        <div className="mb-4 flex flex-wrap items-start justify-between gap-2 border-b-2 border-slate-800 pb-3 dark:border-slate-700">
+          <div>
+            <h2 className="text-lg font-extrabold">{schoolName}</h2>
+            <p className="text-xs font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
+              {activeCard.title} Report
+            </p>
+          </div>
+          <div className="text-right text-xs text-slate-500">
+            <p>Generated: {todayBs.readable} BS</p>
+            <p>
+              Class: {classFilter === 'ALL' ? 'All' : classes.find((c) => c.id === classFilter)?.name}
+            </p>
+          </div>
+        </div>
+
+        {isStudentReport && (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead>
+                <tr className="border-b border-slate-200 text-xs font-bold uppercase text-slate-500">
+                  <th className="py-2.5">ID</th>
+                  <th className="py-2.5">Student Name</th>
+                  <th className="py-2.5">Class</th>
+                  <th className="py-2.5">Admission (BS)</th>
+                  <th className="py-2.5">Scholarship / Discount</th>
+                  <th className="py-2.5">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {filteredStudents.length === 0 ? (
+                  <tr><td colSpan={6} className="py-8 text-center text-slate-400">No matching records.</td></tr>
+                ) : (
+                  filteredStudents.map((s) => (
+                    <tr key={s.id}>
+                      <td className="py-2.5 font-semibold text-indigo-600 dark:text-indigo-400">{s.student_code}</td>
+                      <td className="py-2.5 font-bold">{s.full_name}</td>
+                      <td className="py-2.5">{s.class_name}</td>
+                      <td className="py-2.5">{adToBs(s.admission_date_ad).readable} BS</td>
+                      <td className="py-2.5">
+                        {s.discount_type !== 'None' && s.discount_value > 0 ? (
+                          <Badge variant="warning">
+                            {s.discount_type === 'Percentage' ? `${s.discount_value}%` : formatNPR(s.discount_value, currency)}{' '}
+                            • {s.scholarship_name || 'Discount'}
+                          </Badge>
+                        ) : (
+                          <span className="text-xs text-slate-400">Standard</span>
+                        )}
+                      </td>
+                      <td className="py-2.5"><Badge variant={s.status === 'Active' ? 'success' : 'secondary'}>{s.status}</Badge></td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {isOutstanding && (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead>
+                <tr className="border-b border-slate-200 text-xs font-bold uppercase text-slate-500">
+                  <th className="py-2.5">Invoice</th>
+                  <th className="py-2.5">Student</th>
+                  <th className="py-2.5">Class</th>
+                  <th className="py-2.5">BS Month</th>
+                  <th className="py-2.5 text-right">Discount</th>
+                  <th className="py-2.5 text-right">Net Total</th>
+                  <th className="py-2.5 text-right">Paid</th>
+                  <th className="py-2.5 text-right">Balance</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {filteredInvoices.length === 0 ? (
+                  <tr><td colSpan={8} className="py-8 text-center text-slate-400">No outstanding invoices.</td></tr>
+                ) : (
+                  filteredInvoices.map((i) => (
+                    <tr key={i.id}>
+                      <td className="py-2.5 font-semibold">{i.invoice_number}</td>
+                      <td className="py-2.5 font-bold">{i.student_name}</td>
+                      <td className="py-2.5">{i.class_name}</td>
+                      <td className="py-2.5">{getBSMonthName(i.billing_month_bs)} {i.billing_year_bs}</td>
+                      <td className="py-2.5 text-right text-amber-600">
+                        {i.discount_amount > 0 ? formatNPR(i.discount_amount, currency) : '-'}
+                      </td>
+                      <td className="py-2.5 text-right">{formatNPR(i.total_amount, currency)}</td>
+                      <td className="py-2.5 text-right text-emerald-600">{formatNPR(i.paid_amount, currency)}</td>
+                      <td className="py-2.5 text-right font-bold text-rose-600">{formatNPR(i.balance_amount, currency)}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+              {filteredInvoices.length > 0 && (
+                <tfoot>
+                  <tr className="border-t-2 border-slate-800 font-extrabold dark:border-slate-600">
+                    <td colSpan={4} className="py-2.5">Totals</td>
+                    <td className="py-2.5 text-right text-amber-600">
+                      {formatNPR(filteredInvoices.reduce((s, i) => s + i.discount_amount, 0), currency)}
                     </td>
-                    <td className="py-2"><Badge>{s.status}</Badge></td>
+                    <td className="py-2.5 text-right">
+                      {formatNPR(filteredInvoices.reduce((s, i) => s + i.total_amount, 0), currency)}
+                    </td>
+                    <td className="py-2.5 text-right text-emerald-600">
+                      {formatNPR(filteredInvoices.reduce((s, i) => s + i.paid_amount, 0), currency)}
+                    </td>
+                    <td className="py-2.5 text-right text-rose-600">
+                      {formatNPR(filteredInvoices.reduce((s, i) => s + i.balance_amount, 0), currency)}
+                    </td>
                   </tr>
-                ))
+                </tfoot>
               )}
-            </tbody>
-          </table>
+            </table>
+          </div>
         )}
 
-        {reportType === 'outstanding_fees' && (
-          <table className="w-full text-left text-sm">
-            <thead>
-              <tr className="border-b border-slate-200 text-xs font-bold uppercase text-slate-500">
-                <th className="py-2">Invoice</th>
-                <th className="py-2">Student</th>
-                <th className="py-2">Class</th>
-                <th className="py-2">BS Month</th>
-                <th className="py-2 text-right">Discount</th>
-                <th className="py-2 text-right">Net Total</th>
-                <th className="py-2 text-right">Paid</th>
-                <th className="py-2 text-right">Balance</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {filteredInvoices.length === 0 ? (
-                <tr><td colSpan={8} className="py-8 text-center text-slate-400">No outstanding invoices.</td></tr>
-              ) : (
-                filteredInvoices.map((i) => (
-                  <tr key={i.id}>
-                    <td className="py-2 font-semibold">{i.invoice_number}</td>
-                    <td className="py-2 font-bold">{i.student_name}</td>
-                    <td className="py-2">{i.class_name}</td>
-                    <td className="py-2">{getBSMonthName(i.billing_month_bs)} {i.billing_year_bs}</td>
-                    <td className="py-2 text-right text-amber-600">{i.discount_amount > 0 ? formatNPR(i.discount_amount, currency) : '-'}</td>
-                    <td className="py-2 text-right">{formatNPR(i.total_amount, currency)}</td>
-                    <td className="py-2 text-right">{formatNPR(i.paid_amount, currency)}</td>
-                    <td className="py-2 text-right font-bold text-rose-600">{formatNPR(i.balance_amount, currency)}</td>
+        {!isStudentReport && !isOutstanding && (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead>
+                <tr className="border-b border-slate-200 text-xs font-bold uppercase text-slate-500">
+                  <th className="py-2.5">Receipt</th>
+                  <th className="py-2.5">Student</th>
+                  <th className="py-2.5">Date (BS)</th>
+                  <th className="py-2.5">Method</th>
+                  <th className="py-2.5 text-right">Amount Collected</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {filteredPayments.length === 0 ? (
+                  <tr><td colSpan={5} className="py-8 text-center text-slate-400">No payments found.</td></tr>
+                ) : (
+                  filteredPayments.map((p) => (
+                    <tr key={p.id}>
+                      <td className="py-2.5 font-semibold text-indigo-600 dark:text-indigo-400">{p.receipt_number}</td>
+                      <td className="py-2.5 font-bold">{p.student_name}</td>
+                      <td className="py-2.5">{adToBs(p.payment_date).readable} BS</td>
+                      <td className="py-2.5"><Badge variant="secondary">{p.payment_method}</Badge></td>
+                      <td className="py-2.5 text-right font-bold text-emerald-600">{formatNPR(p.amount_paid, currency)}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+              {filteredPayments.length > 0 && (
+                <tfoot>
+                  <tr className="border-t-2 border-slate-800 font-extrabold dark:border-slate-600">
+                    <td colSpan={4} className="py-2.5">Total Collected ({filteredPayments.length} receipts)</td>
+                    <td className="py-2.5 text-right text-emerald-600">
+                      {formatNPR(filteredPayments.reduce((s, p) => s + p.amount_paid, 0), currency)}
+                    </td>
                   </tr>
-                ))
+                </tfoot>
               )}
-            </tbody>
-          </table>
-        )}
-
-        {(reportType === 'monthly_collection' || reportType === 'payment_history') && (
-          <table className="w-full text-left text-sm">
-            <thead>
-              <tr className="border-b border-slate-200 text-xs font-bold uppercase text-slate-500">
-                <th className="py-2">Receipt</th>
-                <th className="py-2">Student</th>
-                <th className="py-2">Date (BS)</th>
-                <th className="py-2">Method</th>
-                <th className="py-2 text-right">Amount</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {filteredPayments.length === 0 ? (
-                <tr><td colSpan={5} className="py-8 text-center text-slate-400">No payments found.</td></tr>
-              ) : (
-                filteredPayments.map((p) => (
-                  <tr key={p.id}>
-                    <td className="py-2 font-semibold">{p.receipt_number}</td>
-                    <td className="py-2 font-bold">{p.student_name}</td>
-                    <td className="py-2">{adToBs(p.payment_date).readable} BS</td>
-                    <td className="py-2">{p.payment_method}</td>
-                    <td className="py-2 text-right font-bold text-emerald-600">{formatNPR(p.amount_paid, currency)}</td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
+            </table>
+          </div>
         )}
       </Card>
     </div>

@@ -165,6 +165,8 @@ export function FeesClient({
       : students[0]?.id || ''
   );
   const [ledgerSearch, setLedgerSearch] = useState('');
+  const [ledgerClassFilter, setLedgerClassFilter] = useState('ALL');
+  const [ledgerDueOnly, setLedgerDueOnly] = useState(false);
   const [printMode, setPrintMode] = useState<'receipt' | 'ledger'>('receipt');
   const [ledgerPrintOpen, setLedgerPrintOpen] = useState(false);
 
@@ -199,6 +201,8 @@ export function FeesClient({
   // Payment modal
   const [payInvoice, setPayInvoice] = useState<InvoiceRow | null>(null);
   const [payAmount, setPayAmount] = useState(0);
+  const [payExtraDiscount, setPayExtraDiscount] = useState(0);
+  const [payDiscountNote, setPayDiscountNote] = useState('');
   const [payDate, setPayDate] = useState(getTodayAD());
   const [payMethod, setPayMethod] = useState<'Cash' | 'QR / Digital' | 'Bank Transfer' | 'Cheque'>('Cash');
   const [payRef, setPayRef] = useState('');
@@ -514,74 +518,119 @@ export function FeesClient({
 
   async function handleRecordPayment(e: React.FormEvent) {
     e.preventDefault();
-    if (!payInvoice || payAmount <= 0) return;
+    if (!payInvoice) return;
+    const extraDisc = Math.min(payInvoice.balance_amount, Math.max(0, Number(payExtraDiscount) || 0));
+    const effectiveBalance = Math.max(0, payInvoice.balance_amount - extraDisc);
+    const amountPaidNow = Math.min(effectiveBalance, Math.max(0, Number(payAmount) || 0));
+
+    if (amountPaidNow <= 0 && extraDisc <= 0) {
+      toast.error('Enter a payment amount or discount');
+      return;
+    }
+
     setSaving(true);
     try {
-      const prefix = settings?.receipt_prefix || 'MMS-REC';
-      const nextNum = (payments.length + 1).toString().padStart(4, '0');
-      const receiptNo = `${prefix}-${nextNum}-${Date.now().toString().slice(-3)}`;
+      const updatedDiscount = payInvoice.discount_amount + extraDisc;
+      const updatedTotal = Math.max(0, payInvoice.total_amount - extraDisc);
+      const updatedLabel =
+        extraDisc > 0
+          ? [payInvoice.scholarship_label, payDiscountNote.trim() || `Spot Discount (Rs. ${extraDisc})`]
+              .filter(Boolean)
+              .join(' + ')
+          : payInvoice.scholarship_label;
 
-      const { data: createdPay, error: pErr } = await supabase
-        .from('fee_payments')
-        .insert({
-          receipt_number: receiptNo,
-          invoice_id: payInvoice.id,
-          student_id: payInvoice.student_id,
-          payment_date: payDate,
-          amount_paid: Number(payAmount),
-          payment_method: payMethod,
-          reference_number: payRef || null,
-          remarks: payRemarks || null,
-          received_by: userId,
-        })
-        .select('*, students(student_code, full_name)')
-        .single();
-      if (pErr) throw pErr;
+      const newPaid = payInvoice.paid_amount + amountPaidNow;
+      const newStatus = newPaid >= updatedTotal ? 'Paid' : newPaid > 0 ? 'Partial' : 'Unpaid';
+      const newBalance = Math.max(0, updatedTotal - newPaid);
 
-      const newPaid = payInvoice.paid_amount + Number(payAmount);
-      const newStatus = newPaid >= payInvoice.total_amount ? 'Paid' : 'Partial';
-      const newBalance = Math.max(0, payInvoice.total_amount - newPaid);
+      if (amountPaidNow > 0) {
+        const prefix = settings?.receipt_prefix || 'MMS-REC';
+        const nextNum = (payments.length + 1).toString().padStart(4, '0');
+        const receiptNo = `${prefix}-${nextNum}-${Date.now().toString().slice(-3)}`;
 
-      const { error: iErr } = await supabase
-        .from('fee_invoices')
-        .update({ paid_amount: newPaid, status: newStatus })
-        .eq('id', payInvoice.id);
-      if (iErr) throw iErr;
+        const { data: createdPay, error: pErr } = await supabase
+          .from('fee_payments')
+          .insert({
+            receipt_number: receiptNo,
+            invoice_id: payInvoice.id,
+            student_id: payInvoice.student_id,
+            payment_date: payDate,
+            amount_paid: amountPaidNow,
+            payment_method: payMethod,
+            reference_number: payRef || null,
+            remarks: payRemarks || null,
+            received_by: userId,
+          })
+          .select('*, students(student_code, full_name)')
+          .single();
+        if (pErr) throw pErr;
 
-      toast.success(`Payment recorded! Receipt ${receiptNo}`);
-      const invSnapshot = payInvoice;
-      setPayInvoice(null);
-      setPayRef('');
-      setPayRemarks('');
-      await reloadInvoicesAndPayments();
+        const { error: iErr } = await supabase
+          .from('fee_invoices')
+          .update({
+            discount_amount: updatedDiscount,
+            total_amount: updatedTotal,
+            scholarship_label: updatedLabel,
+            paid_amount: newPaid,
+            status: newStatus,
+          })
+          .eq('id', payInvoice.id);
+        if (iErr) throw iErr;
 
-      const st = createdPay.students as unknown as { student_code: string; full_name: string } | null;
-      setPrintMode('receipt');
-      setPrintPayment({
-        id: createdPay.id,
-        receipt_number: createdPay.receipt_number,
-        invoice_id: createdPay.invoice_id,
-        invoice_number: invSnapshot.invoice_number,
-        billing_month_bs: invSnapshot.billing_month_bs,
-        billing_year_bs: invSnapshot.billing_year_bs,
-        tuition_amount: invSnapshot.tuition_amount,
-        admission_amount: invSnapshot.admission_amount,
-        exam_amount: invSnapshot.exam_amount,
-        other_amount: invSnapshot.other_amount,
-        discount_amount: invSnapshot.discount_amount,
-        scholarship_label: invSnapshot.scholarship_label,
-        invoice_total: invSnapshot.total_amount,
-        invoice_balance: newBalance,
-        student_id: createdPay.student_id,
-        student_name: st?.full_name || invSnapshot.student_name,
-        student_code: st?.student_code || invSnapshot.student_code,
-        payment_date: createdPay.payment_date,
-        created_at: createdPay.created_at,
-        amount_paid: Number(createdPay.amount_paid),
-        payment_method: createdPay.payment_method,
-        reference_number: createdPay.reference_number,
-        remarks: createdPay.remarks,
-      });
+        toast.success(`Payment recorded! Receipt ${receiptNo}`);
+        const invSnapshot = payInvoice;
+        setPayInvoice(null);
+        setPayExtraDiscount(0);
+        setPayDiscountNote('');
+        setPayRef('');
+        setPayRemarks('');
+        await reloadInvoicesAndPayments();
+
+        const st = createdPay.students as unknown as { student_code: string; full_name: string } | null;
+        setPrintMode('receipt');
+        setPrintPayment({
+          id: createdPay.id,
+          receipt_number: createdPay.receipt_number,
+          invoice_id: createdPay.invoice_id,
+          invoice_number: invSnapshot.invoice_number,
+          billing_month_bs: invSnapshot.billing_month_bs,
+          billing_year_bs: invSnapshot.billing_year_bs,
+          tuition_amount: invSnapshot.tuition_amount,
+          admission_amount: invSnapshot.admission_amount,
+          exam_amount: invSnapshot.exam_amount,
+          other_amount: invSnapshot.other_amount,
+          discount_amount: updatedDiscount,
+          scholarship_label: updatedLabel,
+          invoice_total: updatedTotal,
+          invoice_balance: newBalance,
+          student_id: createdPay.student_id,
+          student_name: st?.full_name || invSnapshot.student_name,
+          student_code: st?.student_code || invSnapshot.student_code,
+          payment_date: createdPay.payment_date,
+          created_at: createdPay.created_at,
+          amount_paid: Number(createdPay.amount_paid),
+          payment_method: createdPay.payment_method,
+          reference_number: createdPay.reference_number,
+          remarks: createdPay.remarks,
+        });
+      } else {
+        // Pure discount adjustment (100% waived off balance)
+        const { error: iErr } = await supabase
+          .from('fee_invoices')
+          .update({
+            discount_amount: updatedDiscount,
+            total_amount: updatedTotal,
+            scholarship_label: updatedLabel,
+            status: newStatus,
+          })
+          .eq('id', payInvoice.id);
+        if (iErr) throw iErr;
+        toast.success('Discount applied to invoice');
+        setPayInvoice(null);
+        setPayExtraDiscount(0);
+        setPayDiscountNote('');
+        await reloadInvoicesAndPayments();
+      }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Payment failed');
     } finally {
@@ -655,16 +704,41 @@ export function FeesClient({
   const totalOutstanding = useMemo(() => invoices.reduce((s, i) => s + i.balance_amount, 0), [invoices]);
 
   // Student Ledger computations
+  const studentBalanceMap = useMemo(() => {
+    const map = new Map<string, { billed: number; paid: number; discount: number; balance: number }>();
+    for (const s of students) {
+      map.set(s.id, { billed: 0, paid: 0, discount: 0, balance: 0 });
+    }
+    for (const inv of invoices) {
+      const cur = map.get(inv.student_id) || { billed: 0, paid: 0, discount: 0, balance: 0 };
+      cur.billed += inv.total_amount;
+      cur.discount += inv.discount_amount;
+      cur.balance += inv.balance_amount;
+      map.set(inv.student_id, cur);
+    }
+    for (const pay of payments) {
+      const cur = map.get(pay.student_id) || { billed: 0, paid: 0, discount: 0, balance: 0 };
+      cur.paid += pay.amount_paid;
+      map.set(pay.student_id, cur);
+    }
+    return map;
+  }, [students, invoices, payments]);
+
   const ledgerStudentsFiltered = useMemo(() => {
     const q = ledgerSearch.trim().toLowerCase();
-    if (!q) return students;
-    return students.filter(
-      (s) =>
-        s.full_name.toLowerCase().includes(q) ||
-        s.student_code.toLowerCase().includes(q) ||
-        s.class_name.toLowerCase().includes(q)
-    );
-  }, [students, ledgerSearch]);
+    return students.filter((s) => {
+      if (ledgerClassFilter !== 'ALL' && s.class_id !== ledgerClassFilter) return false;
+      if (ledgerDueOnly && (studentBalanceMap.get(s.id)?.balance || 0) <= 0) return false;
+      if (q) {
+        const hit =
+          s.full_name.toLowerCase().includes(q) ||
+          s.student_code.toLowerCase().includes(q) ||
+          s.class_name.toLowerCase().includes(q);
+        if (!hit) return false;
+      }
+      return true;
+    });
+  }, [students, ledgerSearch, ledgerClassFilter, ledgerDueOnly, studentBalanceMap]);
 
   const activeLedgerStudent = students.find((s) => s.id === ledgerStudentId) || null;
   const studentInvoices = useMemo(
@@ -830,235 +904,335 @@ export function FeesClient({
         </Button>
       </div>
 
-      {/* TAB 1: STUDENT LEDGER */}
+      {/* TAB 1: STUDENT LEDGER (Split-Pane Accounting View) */}
       {tab === 'ledger' && (
-        <div className="space-y-4">
-          <Card className="p-4">
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+          {/* Left Pane: Student Accounts Directory */}
+          <Card className="flex flex-col overflow-hidden lg:col-span-4 lg:max-h-[780px]">
+            <div className="space-y-3 border-b border-slate-100 p-4 dark:border-slate-800">
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-extrabold tracking-tight">Student Accounts</h3>
+                <button
+                  type="button"
+                  onClick={() => setLedgerDueOnly((v) => !v)}
+                  className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold transition cursor-pointer ${
+                    ledgerDueOnly
+                      ? 'bg-rose-600 text-white'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300'
+                  }`}
+                >
+                  {ledgerDueOnly ? 'Due Only ✓' : 'Due Only'}
+                </button>
+              </div>
               <div className="relative">
                 <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
                 <Input
                   value={ledgerSearch}
                   onChange={(e) => setLedgerSearch(e.target.value)}
-                  placeholder="Filter student list..."
-                  className="pl-9"
+                  placeholder="Search student name or ID..."
+                  className="h-9 pl-9 text-xs"
                 />
               </div>
-              <Select
-                value={ledgerStudentId}
-                onChange={(e) => setLedgerStudentId(e.target.value)}
-                className="md:col-span-2"
-              >
-                <option value="">-- Select a Student to View Ledger --</option>
-                {ledgerStudentsFiltered.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.student_code} — {s.full_name} ({s.class_name})
-                    {s.discount_type !== 'None' && s.discount_value > 0
-                      ? ` [${s.discount_type === 'Percentage' ? `${s.discount_value}%` : `Rs. ${s.discount_value}`} ${s.scholarship_name || 'Discount'}]`
-                      : ''}
-                  </option>
+              <div className="flex flex-wrap gap-1">
+                <button
+                  type="button"
+                  onClick={() => setLedgerClassFilter('ALL')}
+                  className={`rounded-lg px-2 py-1 text-[11px] font-bold cursor-pointer ${
+                    ledgerClassFilter === 'ALL'
+                      ? 'bg-indigo-600 text-white'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300'
+                  }`}
+                >
+                  All
+                </button>
+                {classes.map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => setLedgerClassFilter(c.id)}
+                    className={`rounded-lg px-2 py-1 text-[11px] font-bold cursor-pointer ${
+                      ledgerClassFilter === c.id
+                        ? 'bg-indigo-600 text-white'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300'
+                    }`}
+                  >
+                    {c.short_code}
+                  </button>
                 ))}
-              </Select>
+              </div>
+            </div>
+
+            <div className="flex-1 divide-y divide-slate-100 overflow-y-auto dark:divide-slate-800">
+              {ledgerStudentsFiltered.length === 0 ? (
+                <div className="p-8 text-center text-xs text-slate-400">
+                  No students match your filters.
+                </div>
+              ) : (
+                ledgerStudentsFiltered.map((s) => {
+                  const bal = studentBalanceMap.get(s.id)?.balance || 0;
+                  const active = s.id === ledgerStudentId;
+                  return (
+                    <button
+                      key={s.id}
+                      type="button"
+                      onClick={() => setLedgerStudentId(s.id)}
+                      className={`flex w-full items-center justify-between gap-2 px-4 py-3 text-left transition cursor-pointer ${
+                        active
+                          ? 'bg-indigo-50/90 dark:bg-indigo-950/50 border-l-4 border-l-indigo-600'
+                          : 'hover:bg-slate-50 dark:hover:bg-slate-800/40'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-bold text-slate-900 dark:text-white">
+                          {s.full_name}
+                        </p>
+                        <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
+                          <span className="font-semibold text-indigo-600 dark:text-indigo-400">
+                            {s.student_code}
+                          </span>
+                          <span>• {s.class_name}</span>
+                          {s.discount_type !== 'None' && s.discount_value > 0 && (
+                            <span className="rounded bg-amber-100 px-1.5 py-0.2 text-[10px] font-bold text-amber-800 dark:bg-amber-950 dark:text-amber-300">
+                              {s.discount_type === 'Percentage' ? `${s.discount_value}%` : `Rs.${s.discount_value}`}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      <div className="shrink-0 text-right">
+                        {bal > 0 ? (
+                          <Badge variant="destructive" className="text-[10px]">
+                            {formatNPR(bal, currency)}
+                          </Badge>
+                        ) : (
+                          <Badge variant="success" className="text-[10px]">
+                            Settled
+                          </Badge>
+                        )}
+                      </div>
+                    </button>
+                  );
+                })
+              )}
             </div>
           </Card>
 
-          {activeLedgerStudent ? (
-            <>
-              {/* Student Account Header + Balances */}
-              <Card className="p-5">
-                <div className="flex flex-col gap-4 border-b border-slate-100 pb-4 dark:border-slate-800 lg:flex-row lg:items-center lg:justify-between">
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h2 className="text-lg font-extrabold">{activeLedgerStudent.full_name}</h2>
-                      <Badge>{activeLedgerStudent.student_code}</Badge>
-                      <Badge variant="secondary">{activeLedgerStudent.class_name}</Badge>
-                      {activeLedgerStudent.discount_type !== 'None' && activeLedgerStudent.discount_value > 0 && (
-                        <Badge variant="warning">
-                          <Award className="mr-1 h-3 w-3" />
-                          {activeLedgerStudent.discount_type === 'Percentage'
-                            ? `${activeLedgerStudent.discount_value}%`
-                            : formatNPR(activeLedgerStudent.discount_value, currency)}{' '}
-                          • {activeLedgerStudent.scholarship_name || 'Discount'}
-                        </Badge>
-                      )}
+          {/* Right Pane: Active Student Statement */}
+          <div className="space-y-4 lg:col-span-8">
+            {activeLedgerStudent ? (
+              <>
+                <Card className="p-5">
+                  <div className="flex flex-col gap-4 border-b border-slate-100 pb-4 dark:border-slate-800 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="flex items-start gap-3">
+                      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-indigo-600 text-base font-extrabold text-white shadow-xs">
+                        {activeLedgerStudent.full_name.slice(0, 2).toUpperCase()}
+                      </div>
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h2 className="text-lg font-extrabold">{activeLedgerStudent.full_name}</h2>
+                          <Badge>{activeLedgerStudent.student_code}</Badge>
+                          <Badge variant="secondary">{activeLedgerStudent.class_name}</Badge>
+                          {activeLedgerStudent.discount_type !== 'None' && activeLedgerStudent.discount_value > 0 && (
+                            <Badge variant="warning">
+                              <Award className="mr-1 h-3 w-3" />
+                              {activeLedgerStudent.discount_type === 'Percentage'
+                                ? `${activeLedgerStudent.discount_value}%`
+                                : formatNPR(activeLedgerStudent.discount_value, currency)}{' '}
+                              • {activeLedgerStudent.scholarship_name || 'Discount'}
+                            </Badge>
+                          )}
+                        </div>
+                        <p className="mt-1 text-xs text-slate-500">
+                          Guardian: {activeLedgerStudent.guardian_name} • Contact: {activeLedgerStudent.contact_number}
+                        </p>
+                      </div>
                     </div>
-                    <p className="mt-1 text-xs text-slate-500">
-                      Guardian: {activeLedgerStudent.guardian_name} • Contact: {activeLedgerStudent.contact_number}
-                    </p>
-                  </div>
 
-                  <div className="flex flex-wrap gap-2">
-                    <Button size="sm" variant="outline" onClick={() => openSingleBillModal(activeLedgerStudent.id)}>
-                      <FilePlus2 className="h-3.5 w-3.5" /> + Bill
-                    </Button>
-                    {oldestUnpaidInvoice && (
+                    <div className="flex flex-wrap gap-2">
+                      <Button size="sm" variant="outline" onClick={() => openSingleBillModal(activeLedgerStudent.id)}>
+                        <FilePlus2 className="h-3.5 w-3.5" /> + Bill
+                      </Button>
+                      {oldestUnpaidInvoice && (
+                        <Button
+                          size="sm"
+                          onClick={() => {
+                            setPayInvoice(oldestUnpaidInvoice);
+                            setPayAmount(oldestUnpaidInvoice.balance_amount);
+                            setPayExtraDiscount(0);
+                            setPayDiscountNote('');
+                            setPayDate(getTodayAD());
+                          }}
+                        >
+                          <Wallet className="h-3.5 w-3.5" /> Collect Fee
+                        </Button>
+                      )}
                       <Button
                         size="sm"
+                        variant="outline"
                         onClick={() => {
-                          setPayInvoice(oldestUnpaidInvoice);
-                          setPayAmount(oldestUnpaidInvoice.balance_amount);
-                          setPayDate(getTodayAD());
+                          exportToCsv(
+                            `ledger-${activeLedgerStudent.student_code}.csv`,
+                            ['Date (BS)', 'Reference', 'Particulars', 'Gross', 'Discount', 'Debit (Dr)', 'Credit (Cr)', 'Balance'],
+                            ledgerEntries.map((e) => [
+                              adToBs(e.dateAd).formatted,
+                              e.ref,
+                              e.particulars,
+                              e.gross,
+                              e.discount,
+                              e.debit,
+                              e.credit,
+                              e.balance,
+                            ])
+                          );
                         }}
                       >
-                        <Wallet className="h-3.5 w-3.5" /> Collect Fee
+                        <Download className="h-3.5 w-3.5" /> CSV
                       </Button>
-                    )}
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => {
-                        exportToCsv(
-                          `ledger-${activeLedgerStudent.student_code}.csv`,
-                          ['Date (BS)', 'Reference', 'Particulars', 'Gross', 'Discount', 'Debit (Dr)', 'Credit (Cr)', 'Balance'],
-                          ledgerEntries.map((e) => [
-                            adToBs(e.dateAd).formatted,
-                            e.ref,
-                            e.particulars,
-                            e.gross,
-                            e.discount,
-                            e.debit,
-                            e.credit,
-                            e.balance,
-                          ])
-                        );
-                      }}
-                    >
-                      <Download className="h-3.5 w-3.5" /> CSV
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => {
-                        setPrintMode('ledger');
-                        setLedgerPrintOpen(true);
-                      }}
-                    >
-                      <Printer className="h-3.5 w-3.5" /> Print Statement
-                    </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          setPrintMode('ledger');
+                          setLedgerPrintOpen(true);
+                        }}
+                      >
+                        <Printer className="h-3.5 w-3.5" /> Print Statement
+                      </Button>
+                    </div>
                   </div>
-                </div>
 
-                <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-                  <div className="rounded-xl bg-slate-50 p-3 dark:bg-slate-800/60">
-                    <p className="text-[11px] font-semibold text-slate-500">Total Billed (Dr)</p>
-                    <p className="mt-1 text-lg font-extrabold">{formatNPR(ledgerTotals.dr, currency)}</p>
+                  <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+                    <div className="rounded-xl bg-slate-50 p-3 dark:bg-slate-800/60">
+                      <p className="text-[11px] font-semibold text-slate-500">Total Billed (Dr)</p>
+                      <p className="mt-1 text-lg font-extrabold">{formatNPR(ledgerTotals.dr, currency)}</p>
+                    </div>
+                    <div className="rounded-xl bg-amber-50/70 p-3 dark:bg-amber-950/30">
+                      <p className="text-[11px] font-semibold text-amber-700 dark:text-amber-300">Discounts Granted</p>
+                      <p className="mt-1 text-lg font-extrabold text-amber-600">{formatNPR(ledgerTotals.disc, currency)}</p>
+                    </div>
+                    <div className="rounded-xl bg-emerald-50/70 p-3 dark:bg-emerald-950/30">
+                      <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">Total Paid (Cr)</p>
+                      <p className="mt-1 text-lg font-extrabold text-emerald-600">{formatNPR(ledgerTotals.cr, currency)}</p>
+                    </div>
+                    <div className="rounded-xl bg-rose-50/70 p-3 dark:bg-rose-950/30">
+                      <p className="text-[11px] font-semibold text-rose-700 dark:text-rose-300">Closing Balance</p>
+                      <p className="mt-1 text-lg font-extrabold text-rose-600">{formatNPR(ledgerTotals.balance, currency)}</p>
+                    </div>
                   </div>
-                  <div className="rounded-xl bg-amber-50/70 p-3 dark:bg-amber-950/30">
-                    <p className="text-[11px] font-semibold text-amber-700 dark:text-amber-300">Discounts Granted</p>
-                    <p className="mt-1 text-lg font-extrabold text-amber-600">{formatNPR(ledgerTotals.disc, currency)}</p>
-                  </div>
-                  <div className="rounded-xl bg-emerald-50/70 p-3 dark:bg-emerald-950/30">
-                    <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">Total Paid (Cr)</p>
-                    <p className="mt-1 text-lg font-extrabold text-emerald-600">{formatNPR(ledgerTotals.cr, currency)}</p>
-                  </div>
-                  <div className="rounded-xl bg-rose-50/70 p-3 dark:bg-rose-950/30">
-                    <p className="text-[11px] font-semibold text-rose-700 dark:text-rose-300">Closing Balance</p>
-                    <p className="mt-1 text-lg font-extrabold text-rose-600">{formatNPR(ledgerTotals.balance, currency)}</p>
-                  </div>
-                </div>
-              </Card>
+                </Card>
 
-              {/* Chronological Account Ledger Table */}
-              <Card className="overflow-hidden">
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-sm">
-                    <thead>
-                      <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-bold uppercase text-slate-500 dark:border-slate-800 dark:bg-slate-800/50">
-                        <th className="px-4 py-3">Date (BS)</th>
-                        <th className="px-4 py-3">Reference</th>
-                        <th className="px-4 py-3">Particulars</th>
-                        <th className="px-4 py-3 text-right">Gross</th>
-                        <th className="px-4 py-3 text-right">Discount</th>
-                        <th className="px-4 py-3 text-right">Debit (Dr)</th>
-                        <th className="px-4 py-3 text-right">Credit (Cr)</th>
-                        <th className="px-4 py-3 text-right">Balance</th>
-                        <th className="px-4 py-3 text-right">Doc</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                      {ledgerEntries.length === 0 ? (
-                        <tr>
-                          <td colSpan={9} className="px-4 py-10 text-center text-slate-400">
-                            No ledger transactions yet for {activeLedgerStudent.full_name}. Click &quot;+ Bill&quot; to create an invoice.
-                          </td>
+                {/* Chronological Account Ledger Table */}
+                <Card className="overflow-hidden">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-sm">
+                      <thead>
+                        <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-bold uppercase text-slate-500 dark:border-slate-800 dark:bg-slate-800/50">
+                          <th className="px-4 py-3">Date (BS)</th>
+                          <th className="px-4 py-3">Type / Ref</th>
+                          <th className="px-4 py-3">Particulars</th>
+                          <th className="px-4 py-3 text-right">Gross</th>
+                          <th className="px-4 py-3 text-right">Discount</th>
+                          <th className="px-4 py-3 text-right">Debit (Dr)</th>
+                          <th className="px-4 py-3 text-right">Credit (Cr)</th>
+                          <th className="px-4 py-3 text-right">Balance</th>
+                          <th className="px-4 py-3 text-right">Actions</th>
                         </tr>
-                      ) : (
-                        ledgerEntries.map((entry) => (
-                          <tr key={entry.id} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/30">
-                            <td className="px-4 py-3 text-xs font-medium text-slate-600 dark:text-slate-300">
-                              {adToBs(entry.dateAd).readable} BS
-                            </td>
-                            <td className="px-4 py-3 font-bold text-indigo-600 dark:text-indigo-400">
-                              {entry.ref}
-                            </td>
-                            <td className="px-4 py-3">
-                              <div className="font-medium">{entry.particulars}</div>
-                              {entry.scholarshipLabel && (
-                                <div className="text-[11px] font-semibold text-amber-600">
-                                  Scholarship: {entry.scholarshipLabel}
-                                </div>
-                              )}
-                            </td>
-                            <td className="px-4 py-3 text-right text-slate-500">
-                              {entry.gross > 0 ? formatNPR(entry.gross, currency) : '-'}
-                            </td>
-                            <td className="px-4 py-3 text-right text-amber-600">
-                              {entry.discount > 0 ? `- ${formatNPR(entry.discount, currency)}` : '-'}
-                            </td>
-                            <td className="px-4 py-3 text-right font-semibold text-slate-900 dark:text-white">
-                              {entry.debit > 0 ? formatNPR(entry.debit, currency) : '-'}
-                            </td>
-                            <td className="px-4 py-3 text-right font-semibold text-emerald-600">
-                              {entry.credit > 0 ? formatNPR(entry.credit, currency) : '-'}
-                            </td>
-                            <td className="px-4 py-3 text-right font-extrabold text-rose-600">
-                              {formatNPR(entry.balance, currency)}
-                            </td>
-                            <td className="px-4 py-3 text-right">
-                              <div className="flex items-center justify-end gap-1">
-                                {entry.paymentRef && (
-                                  <Button
-                                    variant="ghost"
-                                    size="icon"
-                                    title="Print Receipt"
-                                    onClick={() => {
-                                      setPrintMode('receipt');
-                                      setPrintPayment(entry.paymentRef!);
-                                    }}
-                                  >
-                                    <Printer className="h-3.5 w-3.5" />
-                                  </Button>
-                                )}
-                                {canDeleteBilling && (entry.paymentRef || entry.invoiceRef) && (
-                                  <Button
-                                    variant="ghost"
-                                    size="icon"
-                                    disabled={saving}
-                                    title={entry.paymentRef ? 'Delete Receipt' : 'Delete Invoice'}
-                                    onClick={() =>
-                                      entry.paymentRef
-                                        ? handleDeletePayment(entry.paymentRef)
-                                        : entry.invoiceRef && handleDeleteInvoice(entry.invoiceRef)
-                                    }
-                                  >
-                                    <Trash2 className="h-3.5 w-3.5 text-rose-500" />
-                                  </Button>
-                                )}
-                              </div>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                        {ledgerEntries.length === 0 ? (
+                          <tr>
+                            <td colSpan={9} className="px-4 py-12 text-center text-slate-400">
+                              No ledger transactions yet for {activeLedgerStudent.full_name}. Click &quot;+ Bill&quot; to create an invoice.
                             </td>
                           </tr>
-                        ))
-                      )}
-                    </tbody>
-                  </table>
-                </div>
+                        ) : (
+                          ledgerEntries.map((entry) => (
+                            <tr key={entry.id} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/30">
+                              <td className="px-4 py-3 text-xs font-medium text-slate-600 dark:text-slate-300">
+                                {adToBs(entry.dateAd).readable} BS
+                              </td>
+                              <td className="px-4 py-3">
+                                <div className="flex flex-col gap-0.5">
+                                  <span
+                                    className={`inline-block w-fit rounded px-1.5 py-0.5 text-[10px] font-extrabold uppercase ${
+                                      entry.paymentRef
+                                        ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300'
+                                        : 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300'
+                                    }`}
+                                  >
+                                    {entry.paymentRef ? 'Receipt' : 'Bill'}
+                                  </span>
+                                  <span className="text-xs font-bold text-slate-800 dark:text-slate-200">{entry.ref}</span>
+                                </div>
+                              </td>
+                              <td className="px-4 py-3">
+                                <div className="font-medium">{entry.particulars}</div>
+                                {entry.scholarshipLabel && (
+                                  <div className="text-[11px] font-semibold text-amber-600">
+                                    Scholarship: {entry.scholarshipLabel}
+                                  </div>
+                                )}
+                              </td>
+                              <td className="px-4 py-3 text-right text-slate-500">
+                                {entry.gross > 0 ? formatNPR(entry.gross, currency) : '-'}
+                              </td>
+                              <td className="px-4 py-3 text-right text-amber-600">
+                                {entry.discount > 0 ? `- ${formatNPR(entry.discount, currency)}` : '-'}
+                              </td>
+                              <td className="px-4 py-3 text-right font-semibold text-slate-900 dark:text-white">
+                                {entry.debit > 0 ? formatNPR(entry.debit, currency) : '-'}
+                              </td>
+                              <td className="px-4 py-3 text-right font-semibold text-emerald-600">
+                                {entry.credit > 0 ? formatNPR(entry.credit, currency) : '-'}
+                              </td>
+                              <td className="px-4 py-3 text-right font-extrabold text-rose-600">
+                                {formatNPR(entry.balance, currency)}
+                              </td>
+                              <td className="px-4 py-3 text-right">
+                                <div className="flex items-center justify-end gap-1">
+                                  {entry.paymentRef && (
+                                    <Button
+                                      variant="ghost"
+                                      size="icon"
+                                      title="Print Receipt"
+                                      onClick={() => {
+                                        setPrintMode('receipt');
+                                        setPrintPayment(entry.paymentRef!);
+                                      }}
+                                    >
+                                      <Printer className="h-3.5 w-3.5" />
+                                    </Button>
+                                  )}
+                                  {canDeleteBilling && (entry.paymentRef || entry.invoiceRef) && (
+                                    <Button
+                                      variant="ghost"
+                                      size="icon"
+                                      disabled={saving}
+                                      title={entry.paymentRef ? 'Delete Receipt' : 'Delete Invoice'}
+                                      onClick={() =>
+                                        entry.paymentRef
+                                          ? handleDeletePayment(entry.paymentRef)
+                                          : entry.invoiceRef && handleDeleteInvoice(entry.invoiceRef)
+                                      }
+                                    >
+                                      <Trash2 className="h-3.5 w-3.5 text-rose-500" />
+                                    </Button>
+                                  )}
+                                </div>
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </Card>
+              </>
+            ) : (
+              <Card className="p-10 text-center text-sm text-slate-400">
+                Register or select a student from the left panel to view their account ledger.
               </Card>
-            </>
-          ) : (
-            <Card className="p-10 text-center text-sm text-slate-400">
-              Register or select a student to view their account ledger.
-            </Card>
-          )}
+            )}
+          </div>
         </div>
       )}
 
@@ -1161,6 +1335,8 @@ export function FeesClient({
                                 onClick={() => {
                                   setPayInvoice(inv);
                                   setPayAmount(inv.balance_amount);
+                                  setPayExtraDiscount(0);
+                                  setPayDiscountNote('');
                                   setPayDate(getTodayAD());
                                 }}
                               >
@@ -1494,59 +1670,104 @@ export function FeesClient({
         title="Collect Fee Payment"
         maxWidthClass="max-w-md"
       >
-        {payInvoice && (
-          <form onSubmit={handleRecordPayment} className="space-y-4">
-            <div className="rounded-xl bg-slate-50 p-3.5 text-sm dark:bg-slate-800">
-              <p className="font-bold">{payInvoice.student_name} ({payInvoice.student_code})</p>
-              <p className="text-xs text-slate-500">
-                {payInvoice.invoice_number} • {getBSMonthName(payInvoice.billing_month_bs)} {payInvoice.billing_year_bs} BS
-              </p>
-              <div className="mt-2 flex justify-between text-xs">
-                <span>Net Total: {formatNPR(payInvoice.total_amount, currency)}</span>
-                <span className="font-bold text-rose-600">Balance: {formatNPR(payInvoice.balance_amount, currency)}</span>
+        {payInvoice && (() => {
+          const safeExtra = Math.min(payInvoice.balance_amount, Math.max(0, Number(payExtraDiscount) || 0));
+          const effectiveDue = Math.max(0, payInvoice.balance_amount - safeExtra);
+          return (
+            <form onSubmit={handleRecordPayment} className="space-y-4">
+              <div className="rounded-xl bg-slate-50 p-3.5 text-sm dark:bg-slate-800">
+                <p className="font-bold">{payInvoice.student_name} ({payInvoice.student_code})</p>
+                <p className="text-xs text-slate-500">
+                  {payInvoice.invoice_number} • {getBSMonthName(payInvoice.billing_month_bs)} {payInvoice.billing_year_bs} BS
+                </p>
+                <div className="mt-2 space-y-1 border-t border-slate-200 pt-2 text-xs dark:border-slate-700">
+                  <div className="flex justify-between">
+                    <span>Existing Discount {payInvoice.scholarship_label ? `(${payInvoice.scholarship_label})` : ''}:</span>
+                    <span className="font-semibold text-amber-600">
+                      {payInvoice.discount_amount > 0 ? `- ${formatNPR(payInvoice.discount_amount, currency)}` : formatNPR(0, currency)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span>Current Invoice Balance:</span>
+                    <span className="font-bold text-rose-600">{formatNPR(payInvoice.balance_amount, currency)}</span>
+                  </div>
+                  {safeExtra > 0 && (
+                    <div className="flex justify-between font-bold text-emerald-700">
+                      <span>Payable After Spot Discount:</span>
+                      <span>{formatNPR(effectiveDue, currency)}</span>
+                    </div>
+                  )}
+                </div>
               </div>
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-bold">Amount Paid ({currency}) *</label>
-              <Input
-                type="number"
-                step="0.01"
-                max={payInvoice.balance_amount}
-                min={1}
-                required
-                value={payAmount}
-                onChange={(e) => setPayAmount(Number(e.target.value))}
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-bold">Payment Date (BS)</label>
-              <BSDatePicker value={payDate} onChange={setPayDate} />
-            </div>
-            <div className="grid grid-cols-2 gap-3">
+
+              <div className="grid grid-cols-2 gap-3 rounded-xl border border-amber-200 bg-amber-50/40 p-3 dark:border-amber-900/50 dark:bg-amber-950/20">
+                <div>
+                  <label className="mb-1 block text-xs font-bold">Spot Discount ({currency})</label>
+                  <Input
+                    type="number"
+                    min={0}
+                    max={payInvoice.balance_amount}
+                    step="0.01"
+                    value={payExtraDiscount}
+                    onChange={(e) => {
+                      const d = Math.min(payInvoice.balance_amount, Math.max(0, Number(e.target.value) || 0));
+                      setPayExtraDiscount(d);
+                      setPayAmount(Math.max(0, payInvoice.balance_amount - d));
+                    }}
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-bold">Discount Reason</label>
+                  <Input
+                    value={payDiscountNote}
+                    onChange={(e) => setPayDiscountNote(e.target.value)}
+                    placeholder="e.g. Fee Waiver"
+                  />
+                </div>
+              </div>
+
               <div>
-                <label className="mb-1 block text-xs font-bold">Payment Method</label>
-                <Select value={payMethod} onChange={(e) => setPayMethod(e.target.value as typeof payMethod)}>
-                  <option value="Cash">Cash</option>
-                  <option value="QR / Digital">QR / Digital</option>
-                  <option value="Bank Transfer">Bank Transfer</option>
-                  <option value="Cheque">Cheque</option>
-                </Select>
+                <label className="mb-1 block text-xs font-bold">Amount Paid ({currency}) *</label>
+                <Input
+                  type="number"
+                  step="0.01"
+                  max={effectiveDue}
+                  min={safeExtra > 0 ? 0 : 1}
+                  required
+                  value={payAmount}
+                  onChange={(e) => setPayAmount(Number(e.target.value))}
+                />
               </div>
               <div>
-                <label className="mb-1 block text-xs font-bold">Ref No (Optional)</label>
-                <Input value={payRef} onChange={(e) => setPayRef(e.target.value)} placeholder="Txn / Cheque #" />
+                <label className="mb-1 block text-xs font-bold">Payment Date (BS)</label>
+                <BSDatePicker value={payDate} onChange={setPayDate} />
               </div>
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-bold">Remarks</label>
-              <Input value={payRemarks} onChange={(e) => setPayRemarks(e.target.value)} placeholder="Optional" />
-            </div>
-            <div className="flex justify-end gap-2">
-              <Button type="button" variant="outline" onClick={() => setPayInvoice(null)}>Cancel</Button>
-              <Button type="submit" disabled={saving}>{saving ? 'Recording...' : 'Save & Print Receipt'}</Button>
-            </div>
-          </form>
-        )}
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1 block text-xs font-bold">Payment Method</label>
+                  <Select value={payMethod} onChange={(e) => setPayMethod(e.target.value as typeof payMethod)}>
+                    <option value="Cash">Cash</option>
+                    <option value="QR / Digital">QR / Digital</option>
+                    <option value="Bank Transfer">Bank Transfer</option>
+                    <option value="Cheque">Cheque</option>
+                  </Select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-bold">Ref No (Optional)</label>
+                  <Input value={payRef} onChange={(e) => setPayRef(e.target.value)} placeholder="Txn / Cheque #" />
+                </div>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-bold">Remarks</label>
+                <Input value={payRemarks} onChange={(e) => setPayRemarks(e.target.value)} placeholder="Optional" />
+              </div>
+              <div className="flex justify-end gap-2">
+                <Button type="button" variant="outline" onClick={() => setPayInvoice(null)}>Cancel</Button>
+                <Button type="submit" disabled={saving}>{saving ? 'Recording...' : 'Save & Print Receipt'}</Button>
+              </div>
+            </form>
+          );
+        })()}
       </Dialog>
 
       {/* Printable Payment Receipt */}
@@ -1556,87 +1777,118 @@ export function FeesClient({
         title="Official Fee Receipt"
         maxWidthClass="max-w-xl"
       >
-        {printPayment && (
-          <div>
-            <div className="no-print mb-4 flex justify-end">
-              <Button onClick={() => window.print()}>
-                <Printer className="h-4 w-4" /> Print Receipt
-              </Button>
-            </div>
-            <div id="printable-document" className="space-y-4 rounded-xl border border-slate-200 p-6 text-slate-900">
-              <div className="flex items-start justify-between border-b-2 border-slate-800 pb-4">
-                <div>
-                  <h2 className="text-xl font-extrabold">{settings?.school_name || 'Montessori School'}</h2>
-                  <p className="text-xs text-slate-500">{settings?.address} • {settings?.phone}</p>
-                </div>
-                <div className="text-right">
-                  <p className="text-xs font-bold uppercase text-indigo-700">Fee Receipt</p>
-                  <p className="text-sm font-bold">{printPayment.receipt_number}</p>
-                  <p className="text-xs text-slate-500">{adToBs(printPayment.payment_date).readable} BS</p>
-                </div>
+        {printPayment && (() => {
+          const grossSum =
+            printPayment.tuition_amount +
+            printPayment.admission_amount +
+            printPayment.exam_amount +
+            printPayment.other_amount;
+          const grossSubtotal = grossSum > 0 ? grossSum : printPayment.invoice_total + printPayment.discount_amount;
+          return (
+            <div>
+              <div className="no-print mb-4 flex justify-end">
+                <Button onClick={() => window.print()}>
+                  <Printer className="h-4 w-4" /> Print Receipt
+                </Button>
               </div>
-
-              <div className="grid grid-cols-2 gap-2 rounded-lg bg-slate-50 p-3 text-sm">
-                <div><span className="text-slate-500">Student:</span> <strong>{printPayment.student_name}</strong></div>
-                <div className="text-right"><span className="text-slate-500">ID:</span> <strong>{printPayment.student_code}</strong></div>
-                <div><span className="text-slate-500">Invoice:</span> <strong>{printPayment.invoice_number}</strong></div>
-                <div className="text-right">
-                  <span className="text-slate-500">Period:</span>{' '}
-                  <strong>
-                    {printPayment.billing_month_bs ? `${getBSMonthName(printPayment.billing_month_bs)} ${printPayment.billing_year_bs} BS` : '-'}
-                  </strong>
+              <div id="printable-document" className="space-y-4 rounded-xl border border-slate-200 bg-white p-6 text-slate-900">
+                <div className="flex items-start justify-between border-b-2 border-slate-800 pb-4">
+                  <div>
+                    <h2 className="text-xl font-extrabold">{settings?.school_name || 'Montessori School'}</h2>
+                    <p className="text-xs text-slate-500">{settings?.address} • {settings?.phone}</p>
+                    <p className="text-[11px] text-slate-400">{settings?.email}</p>
+                  </div>
+                  <div className="text-right">
+                    <span className="inline-block rounded border border-indigo-200 bg-indigo-50 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-indigo-700">
+                      Official Fee Receipt
+                    </span>
+                    <p className="mt-1.5 text-sm font-extrabold">{printPayment.receipt_number}</p>
+                    <p className="text-xs text-slate-500">{adToBs(printPayment.payment_date).readable} BS</p>
+                  </div>
                 </div>
-              </div>
 
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-slate-300 text-xs font-bold uppercase text-slate-500">
-                    <th className="py-2 text-left">Fee Particulars</th>
-                    <th className="py-2 text-right">Amount</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200">
-                  {printPayment.tuition_amount > 0 && (
-                    <tr><td className="py-1.5">Monthly Tuition Fee</td><td className="py-1.5 text-right">{formatNPR(printPayment.tuition_amount, currency)}</td></tr>
-                  )}
-                  {printPayment.admission_amount > 0 && (
-                    <tr><td className="py-1.5">Admission Fee</td><td className="py-1.5 text-right">{formatNPR(printPayment.admission_amount, currency)}</td></tr>
-                  )}
-                  {printPayment.other_amount > 0 && (
-                    <tr><td className="py-1.5">Other Monthly Charges</td><td className="py-1.5 text-right">{formatNPR(printPayment.other_amount, currency)}</td></tr>
-                  )}
-                  {printPayment.discount_amount > 0 && (
-                    <tr className="text-amber-700">
-                      <td className="py-1.5">Scholarship / Discount ({printPayment.scholarship_label || 'Concession'})</td>
-                      <td className="py-1.5 text-right">- {formatNPR(printPayment.discount_amount, currency)}</td>
+                <div className="grid grid-cols-2 gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs">
+                  <div><span className="text-slate-500">Student:</span> <strong className="text-sm">{printPayment.student_name}</strong></div>
+                  <div className="text-right"><span className="text-slate-500">Student ID:</span> <strong>{printPayment.student_code}</strong></div>
+                  <div><span className="text-slate-500">Invoice Ref:</span> <strong>{printPayment.invoice_number}</strong></div>
+                  <div className="text-right">
+                    <span className="text-slate-500">Billing Period:</span>{' '}
+                    <strong>
+                      {printPayment.billing_month_bs ? `${getBSMonthName(printPayment.billing_month_bs)} ${printPayment.billing_year_bs} BS` : '-'}
+                    </strong>
+                  </div>
+                </div>
+
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b-2 border-slate-300 text-xs font-bold uppercase text-slate-500">
+                      <th className="py-2 text-left">Fee Particulars</th>
+                      <th className="py-2 text-right">Amount</th>
                     </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200">
+                    {printPayment.tuition_amount > 0 && (
+                      <tr><td className="py-1.5">Monthly Tuition Fee</td><td className="py-1.5 text-right">{formatNPR(printPayment.tuition_amount, currency)}</td></tr>
+                    )}
+                    {printPayment.admission_amount > 0 && (
+                      <tr><td className="py-1.5">Admission Fee</td><td className="py-1.5 text-right">{formatNPR(printPayment.admission_amount, currency)}</td></tr>
+                    )}
+                    {printPayment.exam_amount > 0 && (
+                      <tr><td className="py-1.5">Annual / Misc Fee</td><td className="py-1.5 text-right">{formatNPR(printPayment.exam_amount, currency)}</td></tr>
+                    )}
+                    {printPayment.other_amount > 0 && (
+                      <tr><td className="py-1.5">Other Monthly Charges</td><td className="py-1.5 text-right">{formatNPR(printPayment.other_amount, currency)}</td></tr>
+                    )}
+                    <tr className="bg-slate-50/70 font-semibold">
+                      <td className="py-1.5 pl-2">Gross Fee Subtotal</td>
+                      <td className="py-1.5 pr-2 text-right">{formatNPR(grossSubtotal, currency)}</td>
+                    </tr>
+                    <tr className={printPayment.discount_amount > 0 ? 'bg-amber-50/60 font-semibold text-amber-800' : 'text-slate-500'}>
+                      <td className="py-1.5 pl-2">
+                        Less: Scholarship / Discount
+                        {printPayment.scholarship_label ? ` (${printPayment.scholarship_label})` : ''}
+                      </td>
+                      <td className="py-1.5 pr-2 text-right">
+                        {printPayment.discount_amount > 0
+                          ? `- ${formatNPR(printPayment.discount_amount, currency)}`
+                          : formatNPR(0, currency)}
+                      </td>
+                    </tr>
+                    <tr className="border-t border-slate-300 font-bold">
+                      <td className="py-2 pl-2">Net Payable Amount</td>
+                      <td className="py-2 pr-2 text-right">{formatNPR(printPayment.invoice_total, currency)}</td>
+                    </tr>
+                    <tr className="bg-emerald-50 font-extrabold text-emerald-800">
+                      <td className="py-2 pl-2">
+                        Amount Collected ({printPayment.payment_method}
+                        {printPayment.reference_number ? ` • Ref: ${printPayment.reference_number}` : ''})
+                      </td>
+                      <td className="py-2 pr-2 text-right">{formatNPR(printPayment.amount_paid, currency)}</td>
+                    </tr>
+                    <tr>
+                      <td className="py-1.5 pl-2 text-xs text-slate-600">Remaining Invoice Balance Due</td>
+                      <td className="py-1.5 pr-2 text-right text-xs font-extrabold text-rose-600">
+                        {formatNPR(printPayment.invoice_balance, currency)}
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+
+                <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs">
+                  <div><strong>Amount in Words:</strong> {numberToWordsNPR(printPayment.amount_paid)}</div>
+                  {printPayment.remarks && (
+                    <div className="mt-1 text-slate-600"><strong>Remarks:</strong> {printPayment.remarks}</div>
                   )}
-                  <tr className="font-semibold">
-                    <td className="py-2">Invoice Net Total</td>
-                    <td className="py-2 text-right">{formatNPR(printPayment.invoice_total, currency)}</td>
-                  </tr>
-                  <tr className="bg-emerald-50 font-extrabold text-emerald-700">
-                    <td className="py-2 pl-2">Amount Paid ({printPayment.payment_method})</td>
-                    <td className="py-2 pr-2 text-right">{formatNPR(printPayment.amount_paid, currency)}</td>
-                  </tr>
-                  <tr>
-                    <td className="py-1.5 text-xs text-slate-500">Remaining Invoice Balance</td>
-                    <td className="py-1.5 text-right text-xs font-bold text-rose-600">{formatNPR(printPayment.invoice_balance, currency)}</td>
-                  </tr>
-                </tbody>
-              </table>
+                </div>
 
-              <div className="rounded-lg bg-slate-50 p-3 text-xs">
-                <strong>In Words:</strong> {numberToWordsNPR(printPayment.amount_paid)}
-              </div>
-
-              <div className="mt-10 flex justify-between pt-6 text-xs text-slate-500">
-                <div className="w-36 border-t border-slate-400 pt-1 text-center">Parent / Guardian</div>
-                <div className="w-36 border-t border-slate-400 pt-1 text-center">Accountant / Cashier</div>
+                <div className="mt-10 flex justify-between pt-6 text-xs text-slate-500">
+                  <div className="w-40 border-t border-slate-400 pt-1 text-center">Parent / Guardian</div>
+                  <div className="w-40 border-t border-slate-400 pt-1 text-center">Cashier / Accountant</div>
+                </div>
               </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
       </Dialog>
 
       {/* Printable Student Ledger Statement */}
@@ -1644,7 +1896,7 @@ export function FeesClient({
         open={ledgerPrintOpen && Boolean(activeLedgerStudent)}
         onOpenChange={setLedgerPrintOpen}
         title="Student Account Ledger Statement"
-        maxWidthClass="max-w-3xl"
+        maxWidthClass="max-w-4xl"
       >
         {activeLedgerStudent && (
           <div>
@@ -1653,7 +1905,7 @@ export function FeesClient({
                 <Printer className="h-4 w-4" /> Print Statement
               </Button>
             </div>
-            <div id="printable-document" className="space-y-4 rounded-xl border border-slate-200 p-6 text-slate-900">
+            <div id="printable-document" className="space-y-4 rounded-xl border border-slate-200 bg-white p-6 text-slate-900">
               <div className="flex items-start justify-between border-b-2 border-slate-800 pb-4">
                 <div>
                   <h2 className="text-xl font-extrabold">{settings?.school_name || 'Montessori School'}</h2>
@@ -1665,7 +1917,7 @@ export function FeesClient({
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-2 rounded-lg bg-slate-50 p-3 text-xs">
+              <div className="grid grid-cols-2 gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs">
                 <div><span className="text-slate-500">Student:</span> <strong>{activeLedgerStudent.full_name}</strong> ({activeLedgerStudent.student_code})</div>
                 <div className="text-right"><span className="text-slate-500">Class:</span> <strong>{activeLedgerStudent.class_name}</strong></div>
                 <div><span className="text-slate-500">Guardian:</span> <strong>{activeLedgerStudent.guardian_name}</strong> ({activeLedgerStudent.contact_number})</div>
@@ -1681,10 +1933,12 @@ export function FeesClient({
 
               <table className="w-full text-left text-xs">
                 <thead>
-                  <tr className="border-b border-slate-300 font-bold uppercase text-slate-500">
+                  <tr className="border-b-2 border-slate-300 font-bold uppercase text-slate-500">
                     <th className="py-2">Date (BS)</th>
                     <th className="py-2">Ref</th>
                     <th className="py-2">Particulars</th>
+                    <th className="py-2 text-right">Gross</th>
+                    <th className="py-2 text-right">Discount</th>
                     <th className="py-2 text-right">Debit (Dr)</th>
                     <th className="py-2 text-right">Credit (Cr)</th>
                     <th className="py-2 text-right">Balance</th>
@@ -1695,18 +1949,32 @@ export function FeesClient({
                     <tr key={e.id}>
                       <td className="py-1.5">{adToBs(e.dateAd).readable}</td>
                       <td className="py-1.5 font-semibold">{e.ref}</td>
-                      <td className="py-1.5">{e.particulars}</td>
+                      <td className="py-1.5">
+                        {e.particulars}
+                        {e.scholarshipLabel ? ` [${e.scholarshipLabel}]` : ''}
+                      </td>
+                      <td className="py-1.5 text-right">{e.gross > 0 ? formatNPR(e.gross, currency) : '-'}</td>
+                      <td className="py-1.5 text-right text-amber-700">{e.discount > 0 ? `- ${formatNPR(e.discount, currency)}` : '-'}</td>
                       <td className="py-1.5 text-right">{e.debit > 0 ? formatNPR(e.debit, currency) : '-'}</td>
-                      <td className="py-1.5 text-right">{e.credit > 0 ? formatNPR(e.credit, currency) : '-'}</td>
+                      <td className="py-1.5 text-right text-emerald-700">{e.credit > 0 ? formatNPR(e.credit, currency) : '-'}</td>
                       <td className="py-1.5 text-right font-bold">{formatNPR(e.balance, currency)}</td>
                     </tr>
                   ))}
                 </tbody>
+                <tfoot>
+                  <tr className="border-t-2 border-slate-800 font-extrabold">
+                    <td colSpan={4} className="py-2">Totals</td>
+                    <td className="py-2 text-right text-amber-700">{formatNPR(ledgerTotals.disc, currency)}</td>
+                    <td className="py-2 text-right">{formatNPR(ledgerTotals.dr, currency)}</td>
+                    <td className="py-2 text-right text-emerald-700">{formatNPR(ledgerTotals.cr, currency)}</td>
+                    <td className="py-2 text-right text-rose-700">{formatNPR(ledgerTotals.balance, currency)}</td>
+                  </tr>
+                </tfoot>
               </table>
 
-              <div className="flex justify-between border-t-2 border-slate-800 pt-3 text-sm font-extrabold">
-                <span>Closing Balance Due:</span>
-                <span className="text-rose-700">{formatNPR(ledgerTotals.balance, currency)}</span>
+              <div className="mt-8 flex justify-between pt-6 text-xs text-slate-500">
+                <div className="w-40 border-t border-slate-400 pt-1 text-center">Parent / Guardian</div>
+                <div className="w-40 border-t border-slate-400 pt-1 text-center">Accountant</div>
               </div>
             </div>
           </div>
