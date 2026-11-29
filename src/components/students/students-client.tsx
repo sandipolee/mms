@@ -15,11 +15,15 @@ import {
   UserX,
   ChevronLeft,
   ChevronRight,
+  FileSpreadsheet,
+  Upload,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { studentFormSchema, type StudentFormValues } from '@/lib/validations';
 import { adToBs, getTodayAD, getTodayBS } from '@/lib/nepali-date';
 import { exportToCsv } from '@/lib/utils';
+import { exportStudentsToExcel } from '@/lib/excel-students';
+import { StudentExcelImportDialog } from './student-excel-import-dialog';
 import { Button } from '@/components/ui/button';
 import { Input, Select } from '@/components/ui/input';
 import { Card } from '@/components/ui/card';
@@ -83,6 +87,7 @@ export function StudentsClient({
   const pageSize = 10;
 
   const [formOpen, setFormOpen] = useState(false);
+  const [excelImportOpen, setExcelImportOpen] = useState(false);
   const [editingStudent, setEditingStudent] = useState<EnrichedStudent | null>(null);
   const [profileStudent, setProfileStudent] = useState<EnrichedStudent | null>(null);
   const [promoteOpen, setPromoteOpen] = useState(false);
@@ -433,6 +438,30 @@ export function StudentsClient({
           <Button
             variant="outline"
             onClick={() =>
+              exportStudentsToExcel(
+                'students.xlsx',
+                filtered.map((s) => ({
+                  student_code: s.student_code,
+                  full_name: s.full_name,
+                  class_name: s.class_name,
+                  session_name: s.session_name,
+                  gender: s.gender,
+                  dob_bs: adToBs(s.dob_ad).formatted,
+                  dob_ad: s.dob_ad,
+                  guardian_name: s.guardian_name,
+                  contact_number: s.contact_number,
+                  address: s.address,
+                  status: s.status,
+                }))
+              )
+            }
+          >
+            <FileSpreadsheet className="h-4 w-4 text-emerald-600" />
+            Export Excel
+          </Button>
+          <Button
+            variant="outline"
+            onClick={() =>
               exportToCsv(
                 'students.csv',
                 ['Student ID', 'Full Name', 'Class', 'Session', 'DOB (BS)', 'DOB (AD)', 'Guardian', 'Phone', 'Status'],
@@ -454,10 +483,16 @@ export function StudentsClient({
             Export CSV
           </Button>
           {canEdit && (
-            <Button onClick={openNew}>
-              <UserPlus className="h-4 w-4" />
-              Register Student
-            </Button>
+            <>
+              <Button variant="secondary" onClick={() => setExcelImportOpen(true)}>
+                <Upload className="h-4 w-4 text-indigo-600" />
+                Import Excel
+              </Button>
+              <Button onClick={openNew}>
+                <UserPlus className="h-4 w-4" />
+                Register Student
+              </Button>
+            </>
           )}
         </div>
       </div>
@@ -865,6 +900,15 @@ export function StudentsClient({
           </div>
         </div>
       </Dialog>
+      {/* Excel Import Modal */}
+      <StudentExcelImportDialog
+        open={excelImportOpen}
+        onOpenChange={setExcelImportOpen}
+        classes={classes}
+        sessions={sessions}
+        existingCodes={students.map((s) => s.student_code)}
+        onImported={refreshStudents}
+      />
     </div>
   );
 }
