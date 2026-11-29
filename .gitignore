@@ -4,14 +4,17 @@ node_modules/
 # Next.js build output
 .next/
 out/
+next-env.d.ts
+*.tsbuildinfo
 
-# Local SQLite database
-data/
+# Vercel
+.vercel/
 
 # Logs & OS files
 *.log
 .DS_Store
 Thumbs.db
 
-# Environment variables
+# Environment variables (keep .env.example tracked)
 .env*
+!.env.example

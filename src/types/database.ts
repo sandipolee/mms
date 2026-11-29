@@ -1,0 +1,176 @@
+export type UserRole = 'Administrator' | 'Teacher' | 'Accountant';
+
+export interface UserProfile {
+  id: string;
+  full_name: string;
+  email: string;
+  phone: string | null;
+  role: UserRole;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AcademicSession {
+  id: string;
+  name: string;
+  start_date: string;
+  end_date: string;
+  is_current: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SchoolSettings {
+  id: string;
+  school_name: string;
+  school_logo_url: string | null;
+  address: string;
+  phone: string;
+  email: string;
+  website: string | null;
+  current_session_id: string | null;
+  calendar_preference: 'BS' | 'AD';
+  currency_symbol: string;
+  receipt_prefix: string;
+  next_receipt_number: number;
+  report_card_header: string | null;
+  report_card_footer: string | null;
+  principal_name: string | null;
+}
+
+export interface SchoolClass {
+  id: string;
+  name: string;
+  short_code: string;
+  sort_order: number;
+  capacity: number;
+  class_teacher_id: string | null;
+  description: string | null;
+  class_teacher?: { id: string; full_name: string } | null;
+}
+
+export interface ParentRecord {
+  id: string;
+  father_name: string | null;
+  mother_name: string | null;
+  guardian_name: string;
+  contact_number: string;
+  email: string | null;
+  occupation: string | null;
+  address: string | null;
+}
+
+export interface StudentRecord {
+  id: string;
+  student_code: string;
+  full_name: string;
+  photo_url: string | null;
+  dob_ad: string;
+  gender: 'Male' | 'Female' | 'Other';
+  address: string;
+  admission_date_ad: string;
+  previous_school: string | null;
+  status: 'Active' | 'Inactive' | 'Transferred' | 'Graduated';
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface EnrollmentRecord {
+  id: string;
+  student_id: string;
+  class_id: string;
+  academic_session_id: string;
+  roll_number: number | null;
+  status: 'Enrolled' | 'Promoted' | 'Transferred' | 'Completed';
+  enrolled_at: string;
+}
+
+export type AttendanceStatus = 'Present' | 'Absent' | 'Late' | 'Leave';
+
+export interface AttendanceRecord {
+  id: string;
+  student_id: string;
+  class_id: string;
+  academic_session_id: string;
+  attendance_date: string;
+  status: AttendanceStatus;
+  remarks: string | null;
+  marked_by: string | null;
+}
+
+export interface FeeStructure {
+  id: string;
+  class_id: string;
+  academic_session_id: string;
+  monthly_tuition_fee: number;
+  admission_fee: number;
+  examination_fee: number;
+  other_charges: number;
+}
+
+export interface FeeInvoice {
+  id: string;
+  invoice_number: string;
+  student_id: string;
+  class_id: string;
+  academic_session_id: string;
+  billing_month_bs: number;
+  billing_year_bs: number;
+  due_date: string;
+  tuition_amount: number;
+  admission_amount: number;
+  exam_amount: number;
+  other_amount: number;
+  discount_amount: number;
+  total_amount: number;
+  paid_amount: number;
+  balance_amount: number;
+  status: 'Unpaid' | 'Partial' | 'Paid' | 'Overdue';
+  remarks: string | null;
+}
+
+export interface FeePayment {
+  id: string;
+  receipt_number: string;
+  invoice_id: string;
+  student_id: string;
+  payment_date: string;
+  amount_paid: number;
+  payment_method: 'Cash' | 'QR / Digital' | 'Bank Transfer' | 'Cheque';
+  reference_number: string | null;
+  remarks: string | null;
+}
+
+export interface Examination {
+  id: string;
+  name: string;
+  exam_type: string;
+  class_id: string;
+  academic_session_id: string;
+  start_date: string;
+  end_date: string;
+  grading_system: 'Marks' | 'Grade' | 'Both';
+  is_published: boolean;
+}
+
+export interface Subject {
+  id: string;
+  class_id: string;
+  name: string;
+  code: string;
+  full_marks: number;
+  pass_marks: number;
+  sort_order: number;
+}
+
+export interface StudentResult {
+  id: string;
+  examination_id: string;
+  student_id: string;
+  subject_id: string;
+  marks_obtained: number | null;
+  grade: string | null;
+  remarks: string | null;
+}
