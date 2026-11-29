@@ -15,6 +15,7 @@ import {
   Download,
   FilePlus2,
   AlertCircle,
+  Trash2,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { exportToCsv, formatNPR, numberToWordsNPR } from '@/lib/utils';
@@ -150,6 +151,7 @@ export function FeesClient({
   const currency = settings?.currency_symbol || 'Rs.';
   const todayBs = getTodayBS();
   const canEditStructures = ['Administrator', 'Principal', 'Accountant'].includes(userRole);
+  const canDeleteBilling = ['Administrator', 'Principal', 'Accountant'].includes(userRole);
 
   const [tab, setTab] = useState<'ledger' | 'invoices' | 'payments' | 'structures'>(initialTab);
   const [structures, setStructures] = useState<FeeStructure[]>(initialStructures);
@@ -587,6 +589,65 @@ export function FeesClient({
     }
   }
 
+  async function handleDeleteInvoice(inv: InvoiceRow) {
+    if (
+      !confirm(
+        `Delete invoice ${inv.invoice_number} for ${inv.student_name}? Any linked payment receipts for this invoice will also be deleted.`
+      )
+    ) {
+      return;
+    }
+    setSaving(true);
+    try {
+      const { error } = await supabase.from('fee_invoices').delete().eq('id', inv.id);
+      if (error) throw error;
+      toast.success(`Invoice ${inv.invoice_number} deleted`);
+      await reloadInvoicesAndPayments();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to delete invoice');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleDeletePayment(p: PaymentRow) {
+    if (
+      !confirm(
+        `Delete receipt ${p.receipt_number} (${formatNPR(p.amount_paid, currency)})? The invoice balance will be restored automatically.`
+      )
+    ) {
+      return;
+    }
+    setSaving(true);
+    try {
+      const { error: delErr } = await supabase.from('fee_payments').delete().eq('id', p.id);
+      if (delErr) throw delErr;
+
+      const [{ data: invRow }, { data: remainingPays }] = await Promise.all([
+        supabase.from('fee_invoices').select('total_amount').eq('id', p.invoice_id).maybeSingle(),
+        supabase.from('fee_payments').select('amount_paid').eq('invoice_id', p.invoice_id),
+      ]);
+
+      if (invRow) {
+        const newPaid = (remainingPays || []).reduce((sum, r) => sum + Number(r.amount_paid || 0), 0);
+        const total = Number(invRow.total_amount || 0);
+        const newStatus = newPaid >= total && total > 0 ? 'Paid' : newPaid > 0 ? 'Partial' : 'Unpaid';
+        const { error: upErr } = await supabase
+          .from('fee_invoices')
+          .update({ paid_amount: newPaid, status: newStatus })
+          .eq('id', p.invoice_id);
+        if (upErr) throw upErr;
+      }
+
+      toast.success(`Receipt ${p.receipt_number} deleted and invoice balance updated`);
+      await reloadInvoicesAndPayments();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to delete receipt');
+    } finally {
+      setSaving(false);
+    }
+  }
+
   // Overall financial KPIs
   const totalBilled = useMemo(() => invoices.reduce((s, i) => s + i.total_amount, 0), [invoices]);
   const totalDiscounts = useMemo(() => invoices.reduce((s, i) => s + i.discount_amount, 0), [invoices]);
@@ -627,6 +688,7 @@ export function FeesClient({
       scholarshipLabel: string | null;
       debit: number;
       credit: number;
+      invoiceRef?: InvoiceRow;
       paymentRef?: PaymentRow;
     };
 
@@ -645,6 +707,7 @@ export function FeesClient({
         scholarshipLabel: inv.scholarship_label,
         debit: inv.total_amount,
         credit: 0,
+        invoiceRef: inv,
       });
     }
 
@@ -952,18 +1015,36 @@ export function FeesClient({
                               {formatNPR(entry.balance, currency)}
                             </td>
                             <td className="px-4 py-3 text-right">
-                              {entry.paymentRef && (
-                                <Button
-                                  variant="ghost"
-                                  size="sm"
-                                  onClick={() => {
-                                    setPrintMode('receipt');
-                                    setPrintPayment(entry.paymentRef!);
-                                  }}
-                                >
-                                  <Printer className="h-3.5 w-3.5" />
-                                </Button>
-                              )}
+                              <div className="flex items-center justify-end gap-1">
+                                {entry.paymentRef && (
+                                  <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    title="Print Receipt"
+                                    onClick={() => {
+                                      setPrintMode('receipt');
+                                      setPrintPayment(entry.paymentRef!);
+                                    }}
+                                  >
+                                    <Printer className="h-3.5 w-3.5" />
+                                  </Button>
+                                )}
+                                {canDeleteBilling && (entry.paymentRef || entry.invoiceRef) && (
+                                  <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    disabled={saving}
+                                    title={entry.paymentRef ? 'Delete Receipt' : 'Delete Invoice'}
+                                    onClick={() =>
+                                      entry.paymentRef
+                                        ? handleDeletePayment(entry.paymentRef)
+                                        : entry.invoiceRef && handleDeleteInvoice(entry.invoiceRef)
+                                    }
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5 text-rose-500" />
+                                  </Button>
+                                )}
+                              </div>
                             </td>
                           </tr>
                         ))
@@ -1086,6 +1167,17 @@ export function FeesClient({
                                 Collect
                               </Button>
                             )}
+                            {canDeleteBilling && (
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                disabled={saving}
+                                title="Delete Invoice"
+                                onClick={() => handleDeleteInvoice(inv)}
+                              >
+                                <Trash2 className="h-4 w-4 text-rose-500" />
+                              </Button>
+                            )}
                           </div>
                         </td>
                       </tr>
@@ -1164,6 +1256,17 @@ export function FeesClient({
                             >
                               <Printer className="h-3.5 w-3.5" /> Receipt
                             </Button>
+                            {canDeleteBilling && (
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                disabled={saving}
+                                title="Delete Receipt"
+                                onClick={() => handleDeletePayment(p)}
+                              >
+                                <Trash2 className="h-4 w-4 text-rose-500" />
+                              </Button>
+                            )}
                           </div>
                         </td>
                       </tr>
