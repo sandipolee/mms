@@ -1,5 +1,3 @@
-'use client';
-
 import Link from 'next/link';
 import {
   Users,
@@ -14,22 +12,12 @@ import {
   Coins,
   ArrowUpRight,
   Clock,
-  CalendarDays,
 } from 'lucide-react';
-import {
-  ResponsiveContainer,
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  Legend,
-} from 'recharts';
 import { formatNPR } from '@/lib/utils';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { FeeCollectionChartLazy } from './fee-collection-chart-lazy';
 
 export interface ActivityItem {
   id: string;
@@ -250,38 +238,7 @@ export function DashboardClient({
             </Link>
           </CardHeader>
           <CardContent className="pt-5">
-            <div className="h-72 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={feeCollectionChart} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
-                  <XAxis
-                    dataKey="month"
-                    tick={{ fontSize: 12, fill: 'var(--text-secondary)' }}
-                    axisLine={{ stroke: 'var(--border)' }}
-                    tickLine={false}
-                  />
-                  <YAxis
-                    tick={{ fontSize: 12, fill: 'var(--text-secondary)' }}
-                    axisLine={false}
-                    tickLine={false}
-                    tickFormatter={(v) => `Rs.${Math.round(Number(v) / 1000)}k`}
-                  />
-                  <Tooltip
-                    formatter={(value) => formatNPR(Number(value), currency)}
-                    contentStyle={{
-                      backgroundColor: 'var(--surface-raised)',
-                      borderColor: 'var(--border)',
-                      borderRadius: '8px',
-                      fontSize: '12px',
-                      color: 'var(--text-primary)',
-                    }}
-                  />
-                  <Legend wrapperStyle={{ fontSize: '12px', paddingTop: '8px' }} />
-                  <Bar dataKey="target" name="Billed Target" fill="#123778" radius={[4, 4, 0, 0]} />
-                  <Bar dataKey="collected" name="Collected" fill="#4F8CFF" radius={[4, 4, 0, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
+            <FeeCollectionChartLazy data={feeCollectionChart} currency={currency} />
           </CardContent>
         </Card>
 

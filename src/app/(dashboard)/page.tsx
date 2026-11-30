@@ -1,30 +1,31 @@
-import { requireRole } from '@/lib/auth';
+import { getAuthContext, requireVerifiedUser } from '@/lib/auth';
 import { createClient } from '@/lib/supabase/server';
-import { AppShell } from '@/components/layout/app-shell';
 import { DashboardClient, type ActivityItem } from '@/components/dashboard/dashboard-client';
 import { getTodayBS, getBSMonthName, adToBs } from '@/lib/nepali-date';
 
 export const dynamic = 'force-dynamic';
 
 export default async function DashboardPage() {
-  const { user, schoolName, schoolLogoUrl, currency } = await requireRole();
+  await requireVerifiedUser();
   const supabase = await createClient();
   const todayBs = getTodayBS();
 
   const [
+    auth,
     { data: students },
     { data: classes },
     { data: sessions },
     { data: invoices },
     { data: payments },
   ] = await Promise.all([
+    getAuthContext(),
     supabase
       .from('students')
       .select('id, student_code, full_name, status, admission_date_ad, created_at, scholarship_name, discount_type, discount_value')
       .order('created_at', { ascending: false }),
     supabase
       .from('classes')
-      .select('id, name, short_code, capacity, sort_order')
+      .select('id')
       .order('sort_order', { ascending: true }),
     supabase
       .from('academic_sessions')
@@ -32,14 +33,15 @@ export default async function DashboardPage() {
       .order('start_date', { ascending: false }),
     supabase
       .from('fee_invoices')
-      .select('id, invoice_title, billing_month_bs, billing_year_bs, total_amount, balance_amount, discount_amount, status, created_at')
+      .select('id, billing_month_bs, billing_year_bs, total_amount, balance_amount, discount_amount, created_at')
       .order('created_at', { ascending: false }),
     supabase
       .from('fee_payments')
-      .select('id, student_id, receipt_number, payment_type, amount_paid, payment_date, payment_method, created_at, students(full_name)')
+      .select('id, student_id, payment_type, amount_paid, payment_date, payment_method, created_at, students(full_name)')
       .order('created_at', { ascending: false }),
   ]);
 
+  const { user, currency } = auth;
   const studentList = students || [];
   const classList = classes || [];
   const sessionList = sessions || [];
@@ -61,7 +63,6 @@ export default async function DashboardPage() {
   // Dual-bar chart by BS month: Target (Billed) vs Collected
   const monthBuckets = new Map<string, { sortKey: number; month: string; target: number; collected: number }>();
 
-  // Seed 6 recent BS months ending at todayBs so chart always looks rich and structured
   for (let offset = 5; offset >= 0; offset--) {
     let m = todayBs.month - offset;
     let y = todayBs.year;
@@ -115,7 +116,6 @@ export default async function DashboardPage() {
     .slice(-6)
     .map(({ month, target, collected }) => ({ month, target, collected }));
 
-  // Build unified Recent Activities timeline
   const activities: ActivityItem[] = [];
 
   for (const p of paymentList.slice(0, 6)) {
@@ -170,28 +170,26 @@ export default async function DashboardPage() {
   activities.sort((a, b) => b.sortIso.localeCompare(a.sortIso));
 
   return (
-    <AppShell user={user!} schoolName={schoolName} schoolLogoUrl={schoolLogoUrl}>
-      <DashboardClient
-        currency={currency}
-        userFirstName={user!.role === 'Administrator' ? 'Admin' : user!.full_name.split(' ')[0]}
-        sessions={sessionList}
-        currentSessionName={currentSession?.name || `${todayBs.year} BS`}
-        stats={{
-          totalStudents: studentList.length,
-          activeStudents,
-          totalClasses: classList.length,
-          totalFeesBilled,
-          totalFeesCollected,
-          monthlyFeeCollection,
-          outstandingFees,
-          pendingInvoicesCount,
-          scholarshipStudentsCount,
-          totalDiscountsGranted,
-          currentBsMonthLabel: `${getBSMonthName(todayBs.month)} ${todayBs.year}`,
-        }}
-        feeCollectionChart={feeCollectionChart}
-        recentActivities={activities.slice(0, 6)}
-      />
-    </AppShell>
+    <DashboardClient
+      currency={currency}
+      userFirstName={user!.role === 'Administrator' ? 'Admin' : user!.full_name.split(' ')[0]}
+      sessions={sessionList}
+      currentSessionName={currentSession?.name || `${todayBs.year} BS`}
+      stats={{
+        totalStudents: studentList.length,
+        activeStudents,
+        totalClasses: classList.length,
+        totalFeesBilled,
+        totalFeesCollected,
+        monthlyFeeCollection,
+        outstandingFees,
+        pendingInvoicesCount,
+        scholarshipStudentsCount,
+        totalDiscountsGranted,
+        currentBsMonthLabel: `${getBSMonthName(todayBs.month)} ${todayBs.year}`,
+      }}
+      feeCollectionChart={feeCollectionChart}
+      recentActivities={activities.slice(0, 6)}
+    />
   );
 }

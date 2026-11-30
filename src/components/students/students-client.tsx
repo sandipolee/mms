@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { toast } from 'sonner';
@@ -32,7 +33,11 @@ import { studentFormSchema, type StudentFormValues } from '@/lib/validations';
 import { adToBs, getBSMonthName, getTodayAD, getTodayBS } from '@/lib/nepali-date';
 import { formatNPR } from '@/lib/utils';
 import { exportStudentsToExcel } from '@/lib/excel-students';
-import { StudentExcelImportDialog } from './student-excel-import-dialog';
+
+const StudentExcelImportDialog = dynamic(
+  () => import('./student-excel-import-dialog').then((m) => m.StudentExcelImportDialog),
+  { ssr: false }
+);
 import { Button } from '@/components/ui/button';
 import { Input, Select } from '@/components/ui/input';
 import { Card } from '@/components/ui/card';
@@ -1409,15 +1414,17 @@ export function StudentsClient({
         </div>
       </Dialog>
 
-      {/* Drag & Drop Excel Import Modal */}
-      <StudentExcelImportDialog
-        open={excelImportOpen}
-        onOpenChange={setExcelImportOpen}
-        classes={classes}
-        sessions={sessions}
-        existingCodes={students.map((s) => s.student_code)}
-        onImported={refreshStudents}
-      />
+      {/* Drag & Drop Excel Import Modal (lazy-loaded on open) */}
+      {excelImportOpen && (
+        <StudentExcelImportDialog
+          open={excelImportOpen}
+          onOpenChange={setExcelImportOpen}
+          classes={classes}
+          sessions={sessions}
+          existingCodes={students.map((s) => s.student_code)}
+          onImported={refreshStudents}
+        />
+      )}
     </div>
   );
 }

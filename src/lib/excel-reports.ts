@@ -1,4 +1,4 @@
-import writeXlsxFile, { type SheetData } from 'write-excel-file/browser';
+import type { SheetData } from 'write-excel-file/browser';
 
 export type ExcelColumnType = 'string' | 'number';
 
@@ -20,6 +20,7 @@ export async function exportReportToExcel<T>(
   rows: T[],
   includeTotals = false
 ): Promise<void> {
+  const { default: writeXlsxFile } = await import('write-excel-file/browser');
   const headerRow: SheetData[number] = columns.map((col) => ({
     value: col.header,
     fontWeight: 'bold',

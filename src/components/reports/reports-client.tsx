@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
 import {
   ArrowUpDown,
   ArrowUp,
@@ -23,15 +24,6 @@ import {
   Wallet,
   CreditCard,
 } from 'lucide-react';
-import {
-  ResponsiveContainer,
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  Tooltip,
-  CartesianGrid,
-} from 'recharts';
 import { adToBs, getBSMonthName, getTodayBS } from '@/lib/nepali-date';
 import { formatNPR } from '@/lib/utils';
 import { exportReportToExcel, type ExcelColumnSpec } from '@/lib/excel-reports';
@@ -40,11 +32,23 @@ import { Select, Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Dialog } from '@/components/ui/dialog';
 import { SchoolCrest } from '@/components/ui/school-crest';
-import {
-  PrintableReceipt,
-  type PrintableReceiptAllocation,
-  type PrintableReceiptPayment,
+import type {
+  PrintableReceiptAllocation,
+  PrintableReceiptPayment,
 } from '@/components/fees/printable-receipt';
+
+const MonthlyCollectionChart = dynamic(
+  () => import('./monthly-collection-chart').then((m) => m.MonthlyCollectionChart),
+  {
+    ssr: false,
+    loading: () => <div className="h-56 w-full animate-pulse rounded-lg bg-[var(--surface-muted)]" />,
+  }
+);
+
+const PrintableReceipt = dynamic(
+  () => import('@/components/fees/printable-receipt').then((m) => m.PrintableReceipt),
+  { ssr: false }
+);
 import {
   TableColumnToggle,
   useTableCustomization,
@@ -1308,19 +1312,7 @@ export function ReportsClient({
                         No payment collections match current filters.
                       </div>
                     ) : (
-                      <div className="h-56 w-full">
-                        <ResponsiveContainer width="100%" height="100%">
-                          <BarChart data={monthlyCollectionChart}>
-                            <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.25)" />
-                            <XAxis dataKey="month" tick={{ fontSize: 11 }} />
-                            <YAxis tick={{ fontSize: 11 }} />
-                            <Tooltip
-                              formatter={(val) => formatNPR(Number(val || 0), currency)}
-                            />
-                            <Bar dataKey="amount" fill="#2459C5" radius={[4, 4, 0, 0]} />
-                          </BarChart>
-                        </ResponsiveContainer>
-                      </div>
+                      <MonthlyCollectionChart data={monthlyCollectionChart} currency={currency} />
                     )}
                   </div>
 

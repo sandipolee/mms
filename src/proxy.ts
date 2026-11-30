@@ -1,9 +1,10 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { createServerClient } from '@supabase/ssr';
+import { getCachedJwks } from '@/lib/supabase/jwks';
 
 const PUBLIC_PATHS = ['/login', '/auth/callback', '/school-logo.jpg'];
 
-export async function middleware(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
   if (
@@ -21,7 +22,6 @@ export async function middleware(request: NextRequest) {
     process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 
   if (!url || !key) {
-    // Allow rendering setup/login notice when env vars aren't configured yet
     if (pathname !== '/login') {
       return NextResponse.redirect(new URL('/login', request.url));
     }
@@ -45,9 +45,14 @@ export async function middleware(request: NextRequest) {
     },
   });
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  // Verify the JWT cryptographically locally via cached JWKS (~1ms, 0 remote RTT when valid).
+  // @supabase/ssr still refreshes expired access tokens automatically inside getSession/getClaims.
+  const jwks = await getCachedJwks();
+  const { data: claimsData } = await supabase.auth.getClaims(
+    undefined,
+    jwks ? { jwks } : undefined
+  );
+  const user = claimsData?.claims?.sub ? claimsData.claims : null;
 
   if (!user && pathname !== '/login') {
     return NextResponse.redirect(new URL('/login', request.url));

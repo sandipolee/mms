@@ -1,6 +1,8 @@
 'use client';
 
 import { Fragment, useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
+import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import {
@@ -31,7 +33,7 @@ import {
   ChevronDown,
   ChevronRight,
 } from 'lucide-react';
-import writeXlsxFile, { type SheetData } from 'write-excel-file/browser';
+import type { SheetData } from 'write-excel-file/browser';
 import { createClient } from '@/lib/supabase/client';
 import { exportToCsv, formatNPR, numberToWordsNPR } from '@/lib/utils';
 import { adToBs, BS_MONTHS, getBSMonthName, getTodayAD, getTodayBS } from '@/lib/nepali-date';
@@ -43,11 +45,20 @@ import { Dialog } from '@/components/ui/dialog';
 import { BSDatePicker } from '@/components/ui/bs-date-picker';
 import { SchoolCrest } from '@/components/ui/school-crest';
 import { SettlementBar } from '@/components/ui/settlement-bar';
-import {
-  PrintableReceipt,
-  type PrintableReceiptAllocation,
-} from '@/components/fees/printable-receipt';
-import { ConsolidatedPaymentModal } from '@/components/fees/consolidated-payment-modal';
+import type { PrintableReceiptAllocation } from '@/components/fees/printable-receipt';
+
+const PrintableReceipt = dynamic(
+  () => import('@/components/fees/printable-receipt').then((m) => m.PrintableReceipt),
+  { ssr: false }
+);
+
+const ConsolidatedPaymentModal = dynamic(
+  () =>
+    import('@/components/fees/consolidated-payment-modal').then(
+      (m) => m.ConsolidatedPaymentModal
+    ),
+  { ssr: false }
+);
 import {
   TableColumnToggle,
   useTableCustomization,
@@ -1670,6 +1681,7 @@ export function FeesClient({
           { type: Number, value: e.balance },
         ]),
       ];
+      const { default: writeXlsxFile } = await import('write-excel-file/browser');
       await writeXlsxFile(sheetData, {
         columns: [
           { width: 18 },
@@ -2665,9 +2677,9 @@ export function FeesClient({
                     <Button size="sm" variant="outline" onClick={() => setGenResultSummary(null)}>
                       Dismiss
                     </Button>
-                    <Button size="sm" onClick={() => router.push('/reports?section=invoice_register')}>
-                      View Invoices in Reports
-                    </Button>
+                    <Link href="/reports?section=invoice_register">
+                      <Button size="sm">View Invoices in Reports</Button>
+                    </Link>
                   </div>
                 </div>
               )}
@@ -3971,29 +3983,31 @@ export function FeesClient({
         })()}
       </Dialog>
 
-      {/* Consolidated Payment Modal (1 or multiple invoices -> 1 receipt) */}
-      <ConsolidatedPaymentModal
-        open={consolidatedPayOpen}
-        onOpenChange={setConsolidatedPayOpen}
-        student={activeLedgerStudent}
-        outstandingInvoices={studentInvoices.filter((i) => i.balance_amount > 0)}
-        initialSelectedInvoiceIds={consolidatedPreselectIds}
-        availableAdvance={activeStudentAdvance.available}
-        currency={currency}
-        onSuccess={async ({ paymentId, receiptNumber, settledViaAdvanceOnly }) => {
-          const { payments: refreshedPayments } = await reloadInvoicesAndPayments();
-          if (paymentId) {
-            toast.success(`Payment recorded! Receipt ${receiptNumber || ''}`.trim());
-            const created = refreshedPayments.find((p) => p.id === paymentId);
-            if (created) {
-              setPrintMode('receipt');
-              setPrintPayment(created);
+      {/* Consolidated Payment Modal (lazy-loaded on open) */}
+      {consolidatedPayOpen && (
+        <ConsolidatedPaymentModal
+          open={consolidatedPayOpen}
+          onOpenChange={setConsolidatedPayOpen}
+          student={activeLedgerStudent}
+          outstandingInvoices={studentInvoices.filter((i) => i.balance_amount > 0)}
+          initialSelectedInvoiceIds={consolidatedPreselectIds}
+          availableAdvance={activeStudentAdvance.available}
+          currency={currency}
+          onSuccess={async ({ paymentId, receiptNumber, settledViaAdvanceOnly }) => {
+            const { payments: refreshedPayments } = await reloadInvoicesAndPayments();
+            if (paymentId) {
+              toast.success(`Payment recorded! Receipt ${receiptNumber || ''}`.trim());
+              const created = refreshedPayments.find((p) => p.id === paymentId);
+              if (created) {
+                setPrintMode('receipt');
+                setPrintPayment(created);
+              }
+            } else if (settledViaAdvanceOnly) {
+              toast.success('Selected invoice(s) settled using student advance balance.');
             }
-          } else if (settledViaAdvanceOnly) {
-            toast.success('Selected invoice(s) settled using student advance balance.');
-          }
-        }}
-      />
+          }}
+        />
+      )}
 
       {/* A4 PORTRAIT DUAL-COPY A6 RECEIPT PREVIEW MODAL (SCHOOL COPY + PARENT COPY) */}
       <Dialog

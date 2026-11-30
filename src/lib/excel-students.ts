@@ -1,5 +1,5 @@
-import { readSheet, type CellValue } from 'read-excel-file/browser';
-import writeXlsxFile, { type SheetData } from 'write-excel-file/browser';
+import type { CellValue } from 'read-excel-file/browser';
+import type { SheetData } from 'write-excel-file/browser';
 import { adToBs, bsToAd, getTodayAD, getTodayBS } from './nepali-date';
 import type { DiscountType, SchoolClass } from '@/types/database';
 
@@ -181,6 +181,7 @@ export async function parseStudentSpreadsheetFile(
     const text = await file.text();
     rawRows = parseCsvText(text);
   } else {
+    const { readSheet } = await import('read-excel-file/browser');
     rawRows = await readSheet(file);
   }
 
@@ -352,6 +353,7 @@ export async function parseStudentSpreadsheetFile(
 }
 
 export async function downloadStudentExcelTemplate() {
+  const { default: writeXlsxFile } = await import('write-excel-file/browser');
   const sheetData: SheetData = [
     [
       { value: 'Full Name', fontWeight: 'bold' },
@@ -462,6 +464,7 @@ export async function exportStudentsToExcel(
     status: string;
   }[]
 ) {
+  const { default: writeXlsxFile } = await import('write-excel-file/browser');
   const sheetData: SheetData = [
     [
       { value: 'Student ID', fontWeight: 'bold' },
