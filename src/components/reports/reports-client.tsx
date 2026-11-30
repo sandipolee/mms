@@ -122,6 +122,7 @@ export function ReportsClient({
     payment_date: string;
     amount_paid: number;
     payment_method: string;
+    payment_type?: 'Invoice' | 'Advance';
   }[];
 }) {
   const todayBs = getTodayBS();
@@ -697,7 +698,16 @@ export function ReportsClient({
                         <td className={repPaymentTable.cellPadClass}>{adToBs(p.payment_date).readable} BS</td>
                       )}
                       {repPaymentTable.isVisible('method') && (
-                        <td className={repPaymentTable.cellPadClass}><Badge variant="secondary">{p.payment_method}</Badge></td>
+                        <td className={repPaymentTable.cellPadClass}>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Badge variant="secondary">{p.payment_method}</Badge>
+                            {p.payment_type === 'Advance' && (
+                              <span className="rounded bg-teal-100 px-1.5 py-0.5 text-[10px] font-bold text-teal-700 dark:bg-teal-950 dark:text-teal-300">
+                                Advance
+                              </span>
+                            )}
+                          </div>
+                        </td>
                       )}
                       {repPaymentTable.isVisible('amount') && (
                         <td className={`${repPaymentTable.cellPadClass} text-right font-bold text-emerald-600`}>{formatNPR(p.amount_paid, currency)}</td>

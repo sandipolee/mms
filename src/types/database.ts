@@ -128,6 +128,7 @@ export interface FeeInvoice {
   other_amount: number;
   custom_charge_label: string | null;
   custom_charge_amount: number;
+  advance_applied: number;
   discount_amount: number;
   scholarship_label: string | null;
   total_amount: number;
@@ -140,7 +141,8 @@ export interface FeeInvoice {
 export interface FeePayment {
   id: string;
   receipt_number: string;
-  invoice_id: string;
+  invoice_id: string | null;
+  payment_type: 'Invoice' | 'Advance';
   student_id: string;
   payment_date: string;
   amount_paid: number;

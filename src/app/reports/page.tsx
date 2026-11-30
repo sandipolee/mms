@@ -70,6 +70,7 @@ export default async function ReportsPage() {
     payment_date: p.payment_date,
     amount_paid: Number(p.amount_paid),
     payment_method: p.payment_method,
+    payment_type: (p.payment_type === 'Advance' ? 'Advance' : 'Invoice') as 'Invoice' | 'Advance',
   }));
 
   return (

@@ -16,6 +16,7 @@ import {
   FilePlus2,
   AlertCircle,
   Trash2,
+  Coins,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { exportToCsv, formatNPR, numberToWordsNPR } from '@/lib/utils';
@@ -69,6 +70,7 @@ const INVOICE_COLUMNS: ColumnDef[] = [
 const RECEIPT_COLUMNS: ColumnDef[] = [
   { key: 'receipt_number', label: 'Receipt ID', defaultVisible: false },
   { key: 'date', label: 'Date (BS)', defaultVisible: true },
+  { key: 'type', label: 'Type', defaultVisible: true },
   { key: 'student', label: 'Student', defaultVisible: true },
   { key: 'invoice_number', label: 'Invoice ID', defaultVisible: false },
   { key: 'method', label: 'Method', defaultVisible: true },
@@ -108,6 +110,7 @@ interface InvoiceRow {
   other_amount: number;
   custom_charge_label: string | null;
   custom_charge_amount: number;
+  advance_applied: number;
   discount_amount: number;
   scholarship_label: string | null;
   total_amount: number;
@@ -120,7 +123,8 @@ interface InvoiceRow {
 interface PaymentRow {
   id: string;
   receipt_number: string;
-  invoice_id: string;
+  invoice_id: string | null;
+  payment_type: 'Invoice' | 'Advance';
   invoice_number: string;
   invoice_title: string | null;
   billing_month_bs: number | null;
@@ -131,6 +135,8 @@ interface PaymentRow {
   other_amount: number;
   custom_charge_label: string | null;
   custom_charge_amount: number;
+  invoice_advance_applied: number;
+  excess_advance_credited?: number;
   discount_amount: number;
   scholarship_label: string | null;
   invoice_total: number;
@@ -214,6 +220,7 @@ export function FeesClient({
   const [ledgerSearch, setLedgerSearch] = useState('');
   const [ledgerClassFilter, setLedgerClassFilter] = useState('ALL');
   const [ledgerDueOnly, setLedgerDueOnly] = useState(false);
+  const [ledgerAdvanceOnly, setLedgerAdvanceOnly] = useState(false);
   const [printMode, setPrintMode] = useState<'receipt' | 'ledger'>('receipt');
   const [ledgerPrintOpen, setLedgerPrintOpen] = useState(false);
 
@@ -239,6 +246,7 @@ export function FeesClient({
   const [genCustomLabel, setGenCustomLabel] = useState('');
   const [genCustomAmount, setGenCustomAmount] = useState(0);
   const [genApplyDiscount, setGenApplyDiscount] = useState(true);
+  const [genApplyAdvance, setGenApplyAdvance] = useState(true);
   const [genSkipExisting, setGenSkipExisting] = useState(true);
   const [saving, setSaving] = useState(false);
 
@@ -257,13 +265,25 @@ export function FeesClient({
   const [sbCustomAmount, setSbCustomAmount] = useState(0);
   const [sbDiscount, setSbDiscount] = useState(0);
   const [sbScholarshipLabel, setSbScholarshipLabel] = useState('');
+  const [sbApplyAdvance, setSbApplyAdvance] = useState(true);
   const [sbRemarks, setSbRemarks] = useState('');
+
+  // Receive advance payment modal
+  const [advOpen, setAdvOpen] = useState(false);
+  const [advStudentId, setAdvStudentId] = useState('');
+  const [advAmount, setAdvAmount] = useState(0);
+  const [advDate, setAdvDate] = useState(getTodayAD());
+  const [advMethod, setAdvMethod] = useState<'Cash' | 'QR / Digital' | 'Bank Transfer' | 'Cheque'>('Cash');
+  const [advRef, setAdvRef] = useState('');
+  const [advRemarks, setAdvRemarks] = useState('');
+  const [advAutoSettle, setAdvAutoSettle] = useState(true);
 
   // Payment modal
   const [payInvoice, setPayInvoice] = useState<InvoiceRow | null>(null);
   const [payAmount, setPayAmount] = useState(0);
   const [payExtraDiscount, setPayExtraDiscount] = useState(0);
   const [payDiscountNote, setPayDiscountNote] = useState('');
+  const [payAdvanceUse, setPayAdvanceUse] = useState(0);
   const [payDate, setPayDate] = useState(getTodayAD());
   const [payMethod, setPayMethod] = useState<'Cash' | 'QR / Digital' | 'Bank Transfer' | 'Cheque'>('Cash');
   const [payRef, setPayRef] = useState('');
@@ -337,7 +357,7 @@ export function FeesClient({
         .order('created_at', { ascending: false }),
       supabase
         .from('fee_payments')
-        .select('*, students(student_code, full_name), fee_invoices(invoice_number, invoice_title, billing_month_bs, billing_year_bs, total_amount, discount_amount, scholarship_label, tuition_amount, admission_amount, exam_amount, other_amount, custom_charge_label, custom_charge_amount, balance_amount)')
+        .select('*, students(student_code, full_name), fee_invoices(invoice_number, invoice_title, billing_month_bs, billing_year_bs, total_amount, discount_amount, scholarship_label, tuition_amount, admission_amount, exam_amount, other_amount, custom_charge_label, custom_charge_amount, advance_applied, balance_amount)')
         .order('created_at', { ascending: false }),
     ]);
 
@@ -364,6 +384,7 @@ export function FeesClient({
           other_amount: Number(i.other_amount),
           custom_charge_label: i.custom_charge_label || null,
           custom_charge_amount: Number(i.custom_charge_amount || 0),
+          advance_applied: Number(i.advance_applied || 0),
           discount_amount: Number(i.discount_amount),
           scholarship_label: i.scholarship_label || null,
           total_amount: Number(i.total_amount),
@@ -392,13 +413,16 @@ export function FeesClient({
           other_amount?: number;
           custom_charge_label?: string | null;
           custom_charge_amount?: number;
+          advance_applied?: number;
           balance_amount?: number;
         } | null;
+        const paymentType = (p.payment_type === 'Advance' ? 'Advance' : 'Invoice') as 'Invoice' | 'Advance';
         return {
           id: p.id,
           receipt_number: p.receipt_number,
-          invoice_id: p.invoice_id,
-          invoice_number: inv?.invoice_number || '-',
+          invoice_id: p.invoice_id || null,
+          payment_type: paymentType,
+          invoice_number: paymentType === 'Advance' ? 'ADVANCE' : inv?.invoice_number || '-',
           invoice_title: inv?.invoice_title || null,
           billing_month_bs: inv?.billing_month_bs || null,
           billing_year_bs: inv?.billing_year_bs || null,
@@ -408,6 +432,7 @@ export function FeesClient({
           other_amount: Number(inv?.other_amount || 0),
           custom_charge_label: inv?.custom_charge_label || null,
           custom_charge_amount: Number(inv?.custom_charge_amount || 0),
+          invoice_advance_applied: Number(inv?.advance_applied || 0),
           discount_amount: Number(inv?.discount_amount || 0),
           scholarship_label: inv?.scholarship_label || null,
           invoice_total: Number(inv?.total_amount || 0),
@@ -426,10 +451,166 @@ export function FeesClient({
     );
   }
 
+  // Advance balance tracking per student (deposited Advance receipts minus applied advance_applied on invoices)
+  const studentAdvanceMap = useMemo(() => {
+    const map = new Map<string, { deposited: number; applied: number; available: number }>();
+    for (const s of students) {
+      map.set(s.id, { deposited: 0, applied: 0, available: 0 });
+    }
+    for (const p of payments) {
+      if (p.payment_type === 'Advance') {
+        const cur = map.get(p.student_id) || { deposited: 0, applied: 0, available: 0 };
+        cur.deposited += p.amount_paid;
+        map.set(p.student_id, cur);
+      }
+    }
+    for (const inv of invoices) {
+      if (inv.advance_applied > 0) {
+        const cur = map.get(inv.student_id) || { deposited: 0, applied: 0, available: 0 };
+        cur.applied += inv.advance_applied;
+        map.set(inv.student_id, cur);
+      }
+    }
+    for (const [sid, val] of map.entries()) {
+      val.available = Math.max(0, val.deposited - val.applied);
+      map.set(sid, val);
+    }
+    return map;
+  }, [students, payments, invoices]);
+
   function openBulkGenerateModal() {
     setGenTitleEdited(false);
     setGenTitle(`Monthly Fee — ${getBSMonthName(genMonthBs)} ${genYearBs} BS`);
     setGenOpen(true);
+  }
+
+  function openAdvanceModal(preselectedId?: string) {
+    const targetId = preselectedId || ledgerStudentId || students[0]?.id || '';
+    setAdvStudentId(targetId);
+    setAdvAmount(0);
+    setAdvDate(getTodayAD());
+    setAdvMethod('Cash');
+    setAdvRef('');
+    setAdvRemarks('');
+    setAdvAutoSettle(true);
+    setAdvOpen(true);
+  }
+
+  async function handleReceiveAdvance(e: React.FormEvent) {
+    e.preventDefault();
+    if (!advStudentId) return;
+    const amt = Math.max(0, Number(advAmount) || 0);
+    if (amt <= 0) {
+      toast.error('Enter an advance deposit amount greater than 0');
+      return;
+    }
+
+    const st = students.find((s) => s.id === advStudentId);
+    setSaving(true);
+    try {
+      const prefix = settings?.receipt_prefix || 'MMS-REC';
+      const nextNum = (payments.length + 1).toString().padStart(4, '0');
+      const receiptNo = `${prefix}-ADV-${nextNum}-${Date.now().toString().slice(-3)}`;
+
+      const { data: createdPay, error: pErr } = await supabase
+        .from('fee_payments')
+        .insert({
+          receipt_number: receiptNo,
+          invoice_id: null,
+          payment_type: 'Advance',
+          student_id: advStudentId,
+          payment_date: advDate,
+          amount_paid: amt,
+          payment_method: advMethod,
+          reference_number: advRef || null,
+          remarks: advRemarks.trim() || 'Parent Advance Deposit',
+          received_by: userId,
+        })
+        .select('*, students(student_code, full_name)')
+        .single();
+      if (pErr) throw pErr;
+
+      let settledTotal = 0;
+      let settledCount = 0;
+
+      if (advAutoSettle) {
+        const unpaidList = invoices
+          .filter((i) => i.student_id === advStudentId && i.balance_amount > 0)
+          .sort((a, b) => {
+            if (a.billing_year_bs !== b.billing_year_bs) return a.billing_year_bs - b.billing_year_bs;
+            if (a.billing_month_bs !== b.billing_month_bs) return a.billing_month_bs - b.billing_month_bs;
+            return a.created_at.localeCompare(b.created_at);
+          });
+
+        let remaining = amt;
+        for (const inv of unpaidList) {
+          if (remaining <= 0) break;
+          const applyNow = Math.min(remaining, inv.balance_amount);
+          if (applyNow <= 0) continue;
+          const newAdvApplied = inv.advance_applied + applyNow;
+          const newPaid = inv.paid_amount + applyNow;
+          const newStatus = newPaid >= inv.total_amount ? 'Paid' : 'Partial';
+          const { error: uErr } = await supabase
+            .from('fee_invoices')
+            .update({
+              advance_applied: newAdvApplied,
+              paid_amount: newPaid,
+              status: newStatus,
+            })
+            .eq('id', inv.id);
+          if (uErr) throw uErr;
+          remaining -= applyNow;
+          settledTotal += applyNow;
+          settledCount++;
+        }
+      }
+
+      toast.success(
+        settledCount > 0
+          ? `Advance ${formatNPR(amt, currency)} received (${receiptNo}); settled ${formatNPR(settledTotal, currency)} across ${settledCount} invoice(s)`
+          : `Advance ${formatNPR(amt, currency)} received (${receiptNo})`
+      );
+
+      setAdvOpen(false);
+      await reloadInvoicesAndPayments();
+
+      const stuInfo = createdPay.students as unknown as { student_code: string; full_name: string } | null;
+      setPrintMode('receipt');
+      setPrintPayment({
+        id: createdPay.id,
+        receipt_number: createdPay.receipt_number,
+        invoice_id: null,
+        payment_type: 'Advance',
+        invoice_number: 'ADVANCE',
+        invoice_title: null,
+        billing_month_bs: null,
+        billing_year_bs: null,
+        tuition_amount: 0,
+        admission_amount: 0,
+        exam_amount: 0,
+        other_amount: 0,
+        custom_charge_label: null,
+        custom_charge_amount: 0,
+        invoice_advance_applied: settledTotal,
+        discount_amount: 0,
+        scholarship_label: null,
+        invoice_total: 0,
+        invoice_balance: 0,
+        student_id: createdPay.student_id,
+        student_name: stuInfo?.full_name || st?.full_name || '',
+        student_code: stuInfo?.student_code || st?.student_code || '',
+        payment_date: createdPay.payment_date,
+        created_at: createdPay.created_at,
+        amount_paid: Number(createdPay.amount_paid),
+        payment_method: createdPay.payment_method,
+        reference_number: createdPay.reference_number,
+        remarks: createdPay.remarks,
+      });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to record advance payment');
+    } finally {
+      setSaving(false);
+    }
   }
 
   function openSingleBillModal(preselectedId?: string) {
@@ -439,6 +620,7 @@ export function FeesClient({
     setSbExam(0);
     setSbCustomLabel('');
     setSbCustomAmount(0);
+    setSbApplyAdvance(true);
     const st = students.find((s) => s.id === targetId);
     if (st && st.class_id) {
       const fs = getStructureForClass(st.class_id);
@@ -562,6 +744,11 @@ export function FeesClient({
       return;
     }
 
+    const availAdv = studentAdvanceMap.get(st.id)?.available || 0;
+    const advApplied = sbApplyAdvance ? Math.min(availAdv, total) : 0;
+    const status =
+      total === 0 || advApplied >= total ? 'Paid' : advApplied > 0 ? 'Partial' : 'Unpaid';
+
     const effectiveTitle =
       sbTitle.trim() || `${getBSMonthName(sbMonthBs)} ${sbYearBs} BS Fee Bill`;
 
@@ -583,15 +770,20 @@ export function FeesClient({
         other_amount: other,
         custom_charge_label: customAmt > 0 ? (sbCustomLabel.trim() || 'Custom Charge') : null,
         custom_charge_amount: customAmt,
+        advance_applied: advApplied,
         discount_amount: disc,
         scholarship_label: disc > 0 ? sbScholarshipLabel || 'Discount' : null,
         total_amount: total,
-        paid_amount: 0,
-        status: total === 0 ? 'Paid' : 'Unpaid',
+        paid_amount: advApplied,
+        status,
         remarks: sbRemarks || null,
       });
       if (error) throw error;
-      toast.success(`Bill "${effectiveTitle}" created for ${st.full_name}`);
+      toast.success(
+        advApplied > 0
+          ? `Bill "${effectiveTitle}" created for ${st.full_name} (${formatNPR(advApplied, currency)} settled from Advance)`
+          : `Bill "${effectiveTitle}" created for ${st.full_name}`
+      );
       setSingleOpen(false);
       await reloadInvoicesAndPayments();
     } catch (err) {
@@ -615,6 +807,8 @@ export function FeesClient({
     let alreadyBilledCount = 0;
     let readyCount = 0;
     let zeroFeeCount = 0;
+    let advanceStudentsCount = 0;
+    let advanceAutoAppliedTotal = 0;
     const missingMap = new Map<string, { name: string; count: number }>();
 
     for (const st of enrolledStudents) {
@@ -653,6 +847,18 @@ export function FeesClient({
 
       if (gross > 0) {
         readyCount++;
+        if (genApplyAdvance) {
+          const { discountAmount } = genApplyDiscount
+            ? computeStudentDiscount(st, tuition, gross)
+            : { discountAmount: 0 };
+          const total = Math.max(0, gross - discountAmount);
+          const avail = studentAdvanceMap.get(st.id)?.available || 0;
+          const autoAdv = Math.min(avail, total);
+          if (autoAdv > 0) {
+            advanceStudentsCount++;
+            advanceAutoAppliedTotal += autoAdv;
+          }
+        }
       } else {
         zeroFeeCount++;
       }
@@ -666,6 +872,8 @@ export function FeesClient({
       alreadyBilledCount,
       readyCount,
       zeroFeeCount,
+      advanceStudentsCount,
+      advanceAutoAppliedTotal,
       missingStructureClasses: Array.from(missingMap.values()),
     };
   }, [
@@ -683,6 +891,9 @@ export function FeesClient({
     includeAdmission,
     includeOther,
     genCustomAmount,
+    genApplyDiscount,
+    genApplyAdvance,
+    studentAdvanceMap,
   ]);
 
   async function generateMonthlyInvoices(e: React.FormEvent) {
@@ -704,11 +915,18 @@ export function FeesClient({
     const customAmt = Math.max(0, Number(genCustomAmount) || 0);
     const batchSuffix = Date.now().toString().slice(-4);
 
+    // Local remaining-advance ledger so a student never gets double-credited in the same batch
+    const remainingAdvMap = new Map<string, number>();
+    for (const st of targetStudents) {
+      remainingAdvMap.set(st.id, studentAdvanceMap.get(st.id)?.available || 0);
+    }
+
     setSaving(true);
     try {
       const rows = [];
       let skippedExisting = 0;
       let skippedZero = 0;
+      let advSettledCount = 0;
 
       for (let i = 0; i < targetStudents.length; i++) {
         const st = targetStudents[i];
@@ -743,6 +961,16 @@ export function FeesClient({
           : { discountAmount: 0, label: null };
         const total = Math.max(0, gross - discountAmount);
 
+        const availAdv = remainingAdvMap.get(st.id) || 0;
+        const advApplied = genApplyAdvance ? Math.min(availAdv, total) : 0;
+        if (advApplied > 0) {
+          remainingAdvMap.set(st.id, availAdv - advApplied);
+          advSettledCount++;
+        }
+
+        const status =
+          total === 0 || advApplied >= total ? 'Paid' : advApplied > 0 ? 'Partial' : 'Unpaid';
+
         rows.push({
           invoice_number: `INV-${genYearBs}-${String(genMonthBs).padStart(2, '0')}-${String(i + 1).padStart(3, '0')}-${st.id.slice(0, 4).toUpperCase()}-${batchSuffix}`,
           invoice_title: effectiveTitle,
@@ -758,11 +986,12 @@ export function FeesClient({
           other_amount: other,
           custom_charge_label: customAmt > 0 ? customLabel : null,
           custom_charge_amount: customAmt,
+          advance_applied: advApplied,
           discount_amount: discountAmount,
           scholarship_label: label,
           total_amount: total,
-          paid_amount: 0,
-          status: total === 0 ? 'Paid' : 'Unpaid',
+          paid_amount: advApplied,
+          status,
         });
       }
 
@@ -780,13 +1009,14 @@ export function FeesClient({
       const { error } = await supabase.from('fee_invoices').insert(rows);
 
       if (error) throw error;
-      const skipNotes = [
-        skippedExisting > 0 ? `${skippedExisting} already billed` : '',
-        skippedZero > 0 ? `${skippedZero} missing fee structure` : '',
+      const notes = [
+        advSettledCount > 0 ? `${advSettledCount} settled via advance` : '',
+        skippedExisting > 0 ? `${skippedExisting} already billed skipped` : '',
+        skippedZero > 0 ? `${skippedZero} missing fee structure skipped` : '',
       ].filter(Boolean);
       toast.success(
         `Generated ${rows.length} bill(s) for "${effectiveTitle}"${
-          skipNotes.length > 0 ? ` (${skipNotes.join(', ')} skipped)` : ''
+          notes.length > 0 ? ` (${notes.join(', ')})` : ''
         }`
       );
       setGenOpen(false);
@@ -802,11 +1032,16 @@ export function FeesClient({
     e.preventDefault();
     if (!payInvoice) return;
     const extraDisc = Math.min(payInvoice.balance_amount, Math.max(0, Number(payExtraDiscount) || 0));
-    const effectiveBalance = Math.max(0, payInvoice.balance_amount - extraDisc);
-    const amountPaidNow = Math.min(effectiveBalance, Math.max(0, Number(payAmount) || 0));
+    const afterDisc = Math.max(0, payInvoice.balance_amount - extraDisc);
+    const availAdv = studentAdvanceMap.get(payInvoice.student_id)?.available || 0;
+    const advUse = Math.min(availAdv, afterDisc, Math.max(0, Number(payAdvanceUse) || 0));
+    const remainingCashDue = Math.max(0, afterDisc - advUse);
+    const cashEntered = Math.max(0, Number(payAmount) || 0);
+    const cashForInvoice = Math.min(remainingCashDue, cashEntered);
+    const excessAsAdvance = Math.max(0, cashEntered - remainingCashDue);
 
-    if (amountPaidNow <= 0 && extraDisc <= 0) {
-      toast.error('Enter a payment amount or discount');
+    if (cashForInvoice <= 0 && advUse <= 0 && extraDisc <= 0 && excessAsAdvance <= 0) {
+      toast.error('Enter a payment amount, advance balance usage, or discount');
       return;
     }
 
@@ -821,23 +1056,40 @@ export function FeesClient({
               .join(' + ')
           : payInvoice.scholarship_label;
 
-      const newPaid = payInvoice.paid_amount + amountPaidNow;
+      const newAdvanceApplied = payInvoice.advance_applied + advUse;
+      const newPaid = payInvoice.paid_amount + advUse + cashForInvoice;
       const newStatus = newPaid >= updatedTotal ? 'Paid' : newPaid > 0 ? 'Partial' : 'Unpaid';
       const newBalance = Math.max(0, updatedTotal - newPaid);
 
-      if (amountPaidNow > 0) {
-        const prefix = settings?.receipt_prefix || 'MMS-REC';
-        const nextNum = (payments.length + 1).toString().padStart(4, '0');
-        const receiptNo = `${prefix}-${nextNum}-${Date.now().toString().slice(-3)}`;
+      const { error: iErr } = await supabase
+        .from('fee_invoices')
+        .update({
+          discount_amount: updatedDiscount,
+          total_amount: updatedTotal,
+          scholarship_label: updatedLabel,
+          advance_applied: newAdvanceApplied,
+          paid_amount: newPaid,
+          status: newStatus,
+        })
+        .eq('id', payInvoice.id);
+      if (iErr) throw iErr;
 
-        const { data: createdPay, error: pErr } = await supabase
+      const prefix = settings?.receipt_prefix || 'MMS-REC';
+      const baseNum = payments.length + 1;
+      let createdInvoicePay: Record<string, unknown> | null = null;
+      let createdAdvancePay: Record<string, unknown> | null = null;
+
+      if (cashForInvoice > 0) {
+        const receiptNo = `${prefix}-${String(baseNum).padStart(4, '0')}-${Date.now().toString().slice(-3)}`;
+        const { data: cp, error: pErr } = await supabase
           .from('fee_payments')
           .insert({
             receipt_number: receiptNo,
             invoice_id: payInvoice.id,
+            payment_type: 'Invoice',
             student_id: payInvoice.student_id,
             payment_date: payDate,
-            amount_paid: amountPaidNow,
+            amount_paid: cashForInvoice,
             payment_method: payMethod,
             reference_number: payRef || null,
             remarks: payRemarks || null,
@@ -846,34 +1098,55 @@ export function FeesClient({
           .select('*, students(student_code, full_name)')
           .single();
         if (pErr) throw pErr;
+        createdInvoicePay = cp;
+      }
 
-        const { error: iErr } = await supabase
-          .from('fee_invoices')
-          .update({
-            discount_amount: updatedDiscount,
-            total_amount: updatedTotal,
-            scholarship_label: updatedLabel,
-            paid_amount: newPaid,
-            status: newStatus,
+      if (excessAsAdvance > 0) {
+        const advReceiptNo = `${prefix}-ADV-${String(baseNum + (cashForInvoice > 0 ? 1 : 0)).padStart(4, '0')}-${Date.now().toString().slice(-3)}`;
+        const { data: ap, error: aErr } = await supabase
+          .from('fee_payments')
+          .insert({
+            receipt_number: advReceiptNo,
+            invoice_id: null,
+            payment_type: 'Advance',
+            student_id: payInvoice.student_id,
+            payment_date: payDate,
+            amount_paid: excessAsAdvance,
+            payment_method: payMethod,
+            reference_number: payRef || null,
+            remarks: payRemarks
+              ? `${payRemarks} (Overpayment from ${payInvoice.invoice_number})`
+              : `Overpayment from ${payInvoice.invoice_number}`,
+            received_by: userId,
           })
-          .eq('id', payInvoice.id);
-        if (iErr) throw iErr;
+          .select('*, students(student_code, full_name)')
+          .single();
+        if (aErr) throw aErr;
+        createdAdvancePay = ap;
+      }
 
-        toast.success(`Payment recorded! Receipt ${receiptNo}`);
-        const invSnapshot = payInvoice;
-        setPayInvoice(null);
-        setPayExtraDiscount(0);
-        setPayDiscountNote('');
-        setPayRef('');
-        setPayRemarks('');
-        await reloadInvoicesAndPayments();
+      const invSnapshot = payInvoice;
+      setPayInvoice(null);
+      setPayExtraDiscount(0);
+      setPayDiscountNote('');
+      setPayAdvanceUse(0);
+      setPayRef('');
+      setPayRemarks('');
+      await reloadInvoicesAndPayments();
 
-        const st = createdPay.students as unknown as { student_code: string; full_name: string } | null;
+      if (createdInvoicePay) {
+        const st = createdInvoicePay.students as unknown as { student_code: string; full_name: string } | null;
+        toast.success(
+          excessAsAdvance > 0
+            ? `Payment recorded! ${formatNPR(excessAsAdvance, currency)} excess credited to Advance Balance.`
+            : `Payment recorded! Receipt ${createdInvoicePay.receipt_number as string}`
+        );
         setPrintMode('receipt');
         setPrintPayment({
-          id: createdPay.id,
-          receipt_number: createdPay.receipt_number,
-          invoice_id: createdPay.invoice_id,
+          id: createdInvoicePay.id as string,
+          receipt_number: createdInvoicePay.receipt_number as string,
+          invoice_id: (createdInvoicePay.invoice_id as string) || null,
+          payment_type: 'Invoice',
           invoice_number: invSnapshot.invoice_number,
           invoice_title: invSnapshot.invoice_title,
           billing_month_bs: invSnapshot.billing_month_bs,
@@ -884,37 +1157,62 @@ export function FeesClient({
           other_amount: invSnapshot.other_amount,
           custom_charge_label: invSnapshot.custom_charge_label,
           custom_charge_amount: invSnapshot.custom_charge_amount,
+          invoice_advance_applied: newAdvanceApplied,
+          excess_advance_credited: excessAsAdvance,
           discount_amount: updatedDiscount,
           scholarship_label: updatedLabel,
           invoice_total: updatedTotal,
           invoice_balance: newBalance,
-          student_id: createdPay.student_id,
+          student_id: createdInvoicePay.student_id as string,
           student_name: st?.full_name || invSnapshot.student_name,
           student_code: st?.student_code || invSnapshot.student_code,
-          payment_date: createdPay.payment_date,
-          created_at: createdPay.created_at,
-          amount_paid: Number(createdPay.amount_paid),
-          payment_method: createdPay.payment_method,
-          reference_number: createdPay.reference_number,
-          remarks: createdPay.remarks,
+          payment_date: createdInvoicePay.payment_date as string,
+          created_at: createdInvoicePay.created_at as string,
+          amount_paid: Number(createdInvoicePay.amount_paid),
+          payment_method: createdInvoicePay.payment_method as string,
+          reference_number: (createdInvoicePay.reference_number as string | null) || null,
+          remarks: (createdInvoicePay.remarks as string | null) || null,
+        });
+      } else if (createdAdvancePay) {
+        const st = createdAdvancePay.students as unknown as { student_code: string; full_name: string } | null;
+        toast.success(`Advance deposit recorded! Receipt ${createdAdvancePay.receipt_number as string}`);
+        setPrintMode('receipt');
+        setPrintPayment({
+          id: createdAdvancePay.id as string,
+          receipt_number: createdAdvancePay.receipt_number as string,
+          invoice_id: null,
+          payment_type: 'Advance',
+          invoice_number: 'ADVANCE',
+          invoice_title: null,
+          billing_month_bs: null,
+          billing_year_bs: null,
+          tuition_amount: 0,
+          admission_amount: 0,
+          exam_amount: 0,
+          other_amount: 0,
+          custom_charge_label: null,
+          custom_charge_amount: 0,
+          invoice_advance_applied: 0,
+          discount_amount: 0,
+          scholarship_label: null,
+          invoice_total: 0,
+          invoice_balance: 0,
+          student_id: createdAdvancePay.student_id as string,
+          student_name: st?.full_name || invSnapshot.student_name,
+          student_code: st?.student_code || invSnapshot.student_code,
+          payment_date: createdAdvancePay.payment_date as string,
+          created_at: createdAdvancePay.created_at as string,
+          amount_paid: Number(createdAdvancePay.amount_paid),
+          payment_method: createdAdvancePay.payment_method as string,
+          reference_number: (createdAdvancePay.reference_number as string | null) || null,
+          remarks: (createdAdvancePay.remarks as string | null) || null,
         });
       } else {
-        // Pure discount adjustment (100% waived off balance)
-        const { error: iErr } = await supabase
-          .from('fee_invoices')
-          .update({
-            discount_amount: updatedDiscount,
-            total_amount: updatedTotal,
-            scholarship_label: updatedLabel,
-            status: newStatus,
-          })
-          .eq('id', payInvoice.id);
-        if (iErr) throw iErr;
-        toast.success('Discount applied to invoice');
-        setPayInvoice(null);
-        setPayExtraDiscount(0);
-        setPayDiscountNote('');
-        await reloadInvoicesAndPayments();
+        toast.success(
+          advUse > 0
+            ? `Settled ${formatNPR(advUse, currency)} from student advance balance`
+            : 'Discount applied to invoice'
+        );
       }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Payment failed');
@@ -926,7 +1224,7 @@ export function FeesClient({
   async function handleDeleteInvoice(inv: InvoiceRow) {
     if (
       !confirm(
-        `Delete invoice ${inv.invoice_number} for ${inv.student_name}? Any linked payment receipts for this invoice will also be deleted.`
+        `Delete invoice ${inv.invoice_number} for ${inv.student_name}? Any linked payment receipts will be deleted and any applied advance balance (${formatNPR(inv.advance_applied, currency)}) will be returned to the student's advance credit.`
       )
     ) {
       return;
@@ -945,6 +1243,31 @@ export function FeesClient({
   }
 
   async function handleDeletePayment(p: PaymentRow) {
+    if (p.payment_type === 'Advance') {
+      const avail = studentAdvanceMap.get(p.student_id)?.available || 0;
+      if (avail < p.amount_paid) {
+        toast.error(
+          `Cannot delete advance receipt ${p.receipt_number} because ${formatNPR(p.amount_paid - avail, currency)} of it is already applied to invoices. Delete or adjust those invoices first.`
+        );
+        return;
+      }
+      if (!confirm(`Delete advance receipt ${p.receipt_number} (${formatNPR(p.amount_paid, currency)})?`)) {
+        return;
+      }
+      setSaving(true);
+      try {
+        const { error: delErr } = await supabase.from('fee_payments').delete().eq('id', p.id);
+        if (delErr) throw delErr;
+        toast.success(`Advance receipt ${p.receipt_number} deleted`);
+        await reloadInvoicesAndPayments();
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : 'Failed to delete advance receipt');
+      } finally {
+        setSaving(false);
+      }
+      return;
+    }
+
     if (
       !confirm(
         `Delete receipt ${p.receipt_number} (${formatNPR(p.amount_paid, currency)})? The invoice balance will be restored automatically.`
@@ -957,20 +1280,23 @@ export function FeesClient({
       const { error: delErr } = await supabase.from('fee_payments').delete().eq('id', p.id);
       if (delErr) throw delErr;
 
-      const [{ data: invRow }, { data: remainingPays }] = await Promise.all([
-        supabase.from('fee_invoices').select('total_amount').eq('id', p.invoice_id).maybeSingle(),
-        supabase.from('fee_payments').select('amount_paid').eq('invoice_id', p.invoice_id),
-      ]);
+      if (p.invoice_id) {
+        const [{ data: invRow }, { data: remainingPays }] = await Promise.all([
+          supabase.from('fee_invoices').select('total_amount, advance_applied').eq('id', p.invoice_id).maybeSingle(),
+          supabase.from('fee_payments').select('amount_paid').eq('invoice_id', p.invoice_id),
+        ]);
 
-      if (invRow) {
-        const newPaid = (remainingPays || []).reduce((sum, r) => sum + Number(r.amount_paid || 0), 0);
-        const total = Number(invRow.total_amount || 0);
-        const newStatus = newPaid >= total && total > 0 ? 'Paid' : newPaid > 0 ? 'Partial' : 'Unpaid';
-        const { error: upErr } = await supabase
-          .from('fee_invoices')
-          .update({ paid_amount: newPaid, status: newStatus })
-          .eq('id', p.invoice_id);
-        if (upErr) throw upErr;
+        if (invRow) {
+          const directPaid = (remainingPays || []).reduce((sum, r) => sum + Number(r.amount_paid || 0), 0);
+          const newPaid = Number(invRow.advance_applied || 0) + directPaid;
+          const total = Number(invRow.total_amount || 0);
+          const newStatus = newPaid >= total && total > 0 ? 'Paid' : newPaid > 0 ? 'Partial' : 'Unpaid';
+          const { error: upErr } = await supabase
+            .from('fee_invoices')
+            .update({ paid_amount: newPaid, status: newStatus })
+            .eq('id', p.invoice_id);
+          if (upErr) throw upErr;
+        }
       }
 
       toast.success(`Receipt ${p.receipt_number} deleted and invoice balance updated`);
@@ -987,6 +1313,10 @@ export function FeesClient({
   const totalDiscounts = useMemo(() => invoices.reduce((s, i) => s + i.discount_amount, 0), [invoices]);
   const totalCollected = useMemo(() => payments.reduce((s, p) => s + p.amount_paid, 0), [payments]);
   const totalOutstanding = useMemo(() => invoices.reduce((s, i) => s + i.balance_amount, 0), [invoices]);
+  const totalAdvanceHeld = useMemo(
+    () => Array.from(studentAdvanceMap.values()).reduce((s, v) => s + v.available, 0),
+    [studentAdvanceMap]
+  );
 
   // Student Ledger computations
   const studentBalanceMap = useMemo(() => {
@@ -1014,6 +1344,7 @@ export function FeesClient({
     return students.filter((s) => {
       if (ledgerClassFilter !== 'ALL' && s.class_id !== ledgerClassFilter) return false;
       if (ledgerDueOnly && (studentBalanceMap.get(s.id)?.balance || 0) <= 0) return false;
+      if (ledgerAdvanceOnly && (studentAdvanceMap.get(s.id)?.available || 0) <= 0) return false;
       if (q) {
         const hit =
           s.full_name.toLowerCase().includes(q) ||
@@ -1023,9 +1354,12 @@ export function FeesClient({
       }
       return true;
     });
-  }, [students, ledgerSearch, ledgerClassFilter, ledgerDueOnly, studentBalanceMap]);
+  }, [students, ledgerSearch, ledgerClassFilter, ledgerDueOnly, ledgerAdvanceOnly, studentBalanceMap, studentAdvanceMap]);
 
   const activeLedgerStudent = students.find((s) => s.id === ledgerStudentId) || null;
+  const activeStudentAdvance = activeLedgerStudent
+    ? studentAdvanceMap.get(activeLedgerStudent.id) || { deposited: 0, applied: 0, available: 0 }
+    : { deposited: 0, applied: 0, available: 0 };
   const studentInvoices = useMemo(
     () => invoices.filter((i) => i.student_id === ledgerStudentId),
     [invoices, ledgerStudentId]
@@ -1044,6 +1378,7 @@ export function FeesClient({
       particulars: string;
       gross: number;
       discount: number;
+      advanceApplied: number;
       scholarshipLabel: string | null;
       debit: number;
       credit: number;
@@ -1070,6 +1405,7 @@ export function FeesClient({
           `${getBSMonthName(inv.billing_month_bs)} ${inv.billing_year_bs} BS Fee Bill`,
         gross,
         discount: inv.discount_amount,
+        advanceApplied: inv.advance_applied,
         scholarshipLabel: inv.scholarship_label,
         debit: inv.total_amount,
         credit: 0,
@@ -1078,14 +1414,18 @@ export function FeesClient({
     }
 
     for (const pay of studentPayments) {
+      const isAdv = pay.payment_type === 'Advance';
       raw.push({
         id: `pay-${pay.id}`,
         sortDate: pay.payment_date + 'T23:59:59',
         dateAd: pay.payment_date,
         ref: pay.receipt_number,
-        particulars: `Payment (${pay.payment_method})${pay.invoice_number ? ` against ${pay.invoice_number}` : ''}`,
+        particulars: isAdv
+          ? `Advance Payment (${pay.payment_method})${pay.remarks ? ` — ${pay.remarks}` : ''}`
+          : `Payment (${pay.payment_method})${pay.invoice_number ? ` against ${pay.invoice_number}` : ''}`,
         gross: 0,
         discount: 0,
+        advanceApplied: 0,
         scholarshipLabel: null,
         debit: 0,
         credit: pay.amount_paid,
@@ -1150,6 +1490,10 @@ export function FeesClient({
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <Button variant="outline" onClick={() => openAdvanceModal()}>
+            <Coins className="h-4 w-4 text-teal-600" />
+            Receive Advance
+          </Button>
           <Button variant="outline" onClick={() => openSingleBillModal()}>
             <FilePlus2 className="h-4 w-4 text-indigo-600" />
             New Bill
@@ -1162,7 +1506,7 @@ export function FeesClient({
       </div>
 
       {/* Top Financial Summary */}
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
         <Card className="p-4">
           <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Total Billed (Net)</p>
           <p className="mt-1.5 text-xl font-extrabold">{formatNPR(totalBilled, currency)}</p>
@@ -1176,7 +1520,11 @@ export function FeesClient({
           <p className="mt-1.5 text-xl font-extrabold text-emerald-600">{formatNPR(totalCollected, currency)}</p>
         </Card>
         <Card className="p-4">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Outstanding Balance</p>
+          <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Advance Balance Held</p>
+          <p className="mt-1.5 text-xl font-extrabold text-teal-600">{formatNPR(totalAdvanceHeld, currency)}</p>
+        </Card>
+        <Card className="p-4">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Outstanding Dues</p>
           <p className="mt-1.5 text-xl font-extrabold text-rose-600">{formatNPR(totalOutstanding, currency)}</p>
         </Card>
       </div>
@@ -1203,19 +1551,32 @@ export function FeesClient({
           {/* Left Pane: Student Accounts Directory */}
           <Card className="flex flex-col overflow-hidden lg:col-span-4 lg:max-h-[780px]">
             <div className="space-y-3 border-b border-slate-100 p-4 dark:border-slate-800">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <h3 className="text-sm font-extrabold tracking-tight">Student Accounts</h3>
-                <button
-                  type="button"
-                  onClick={() => setLedgerDueOnly((v) => !v)}
-                  className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold transition cursor-pointer ${
-                    ledgerDueOnly
-                      ? 'bg-rose-600 text-white'
-                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300'
-                  }`}
-                >
-                  {ledgerDueOnly ? 'Due Only ✓' : 'Due Only'}
-                </button>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setLedgerAdvanceOnly((v) => !v)}
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-bold transition cursor-pointer ${
+                      ledgerAdvanceOnly
+                        ? 'bg-teal-600 text-white'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300'
+                    }`}
+                  >
+                    {ledgerAdvanceOnly ? 'Advance ✓' : 'Advance'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLedgerDueOnly((v) => !v)}
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-bold transition cursor-pointer ${
+                      ledgerDueOnly
+                        ? 'bg-rose-600 text-white'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300'
+                    }`}
+                  >
+                    {ledgerDueOnly ? 'Due ✓' : 'Due'}
+                  </button>
+                </div>
               </div>
               <div className="relative">
                 <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
@@ -1263,6 +1624,7 @@ export function FeesClient({
               ) : (
                 ledgerStudentsFiltered.map((s) => {
                   const bal = studentBalanceMap.get(s.id)?.balance || 0;
+                  const adv = studentAdvanceMap.get(s.id)?.available || 0;
                   const active = s.id === ledgerStudentId;
                   return (
                     <button
@@ -1289,15 +1651,24 @@ export function FeesClient({
                           )}
                         </div>
                       </div>
-                      <div className="shrink-0 text-right">
+                      <div className="flex shrink-0 flex-col items-end gap-1 text-right">
                         {bal > 0 ? (
                           <Badge variant="destructive" className="text-[10px]">
                             {formatNPR(bal, currency)}
                           </Badge>
+                        ) : adv > 0 ? (
+                          <span className="rounded-full bg-teal-100 px-2 py-0.5 text-[10px] font-bold text-teal-800 dark:bg-teal-950 dark:text-teal-300">
+                            Adv {formatNPR(adv, currency)}
+                          </span>
                         ) : (
                           <Badge variant="success" className="text-[10px]">
                             Settled
                           </Badge>
+                        )}
+                        {bal > 0 && adv > 0 && (
+                          <span className="text-[10px] font-bold text-teal-600">
+                            +{formatNPR(adv, currency)} Adv
+                          </span>
                         )}
                       </div>
                     </button>
@@ -1339,6 +1710,9 @@ export function FeesClient({
                     </div>
 
                     <div className="flex flex-wrap gap-2">
+                      <Button size="sm" variant="outline" onClick={() => openAdvanceModal(activeLedgerStudent.id)}>
+                        <Coins className="h-3.5 w-3.5 text-teal-600" /> + Advance
+                      </Button>
                       <Button size="sm" variant="outline" onClick={() => openSingleBillModal(activeLedgerStudent.id)}>
                         <FilePlus2 className="h-3.5 w-3.5" /> + Bill
                       </Button>
@@ -1350,6 +1724,7 @@ export function FeesClient({
                             setPayAmount(oldestUnpaidInvoice.balance_amount);
                             setPayExtraDiscount(0);
                             setPayDiscountNote('');
+                            setPayAdvanceUse(0);
                             setPayDate(getTodayAD());
                           }}
                         >
@@ -1391,22 +1766,32 @@ export function FeesClient({
                     </div>
                   </div>
 
-                  <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+                  <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-5">
                     <div className="rounded-xl bg-slate-50 p-3 dark:bg-slate-800/60">
                       <p className="text-[11px] font-semibold text-slate-500">Total Billed (Dr)</p>
-                      <p className="mt-1 text-lg font-extrabold">{formatNPR(ledgerTotals.dr, currency)}</p>
+                      <p className="mt-1 text-base font-extrabold">{formatNPR(ledgerTotals.dr, currency)}</p>
                     </div>
                     <div className="rounded-xl bg-amber-50/70 p-3 dark:bg-amber-950/30">
                       <p className="text-[11px] font-semibold text-amber-700 dark:text-amber-300">Discounts Granted</p>
-                      <p className="mt-1 text-lg font-extrabold text-amber-600">{formatNPR(ledgerTotals.disc, currency)}</p>
+                      <p className="mt-1 text-base font-extrabold text-amber-600">{formatNPR(ledgerTotals.disc, currency)}</p>
                     </div>
                     <div className="rounded-xl bg-emerald-50/70 p-3 dark:bg-emerald-950/30">
                       <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">Total Paid (Cr)</p>
-                      <p className="mt-1 text-lg font-extrabold text-emerald-600">{formatNPR(ledgerTotals.cr, currency)}</p>
+                      <p className="mt-1 text-base font-extrabold text-emerald-600">{formatNPR(ledgerTotals.cr, currency)}</p>
                     </div>
-                    <div className="rounded-xl bg-rose-50/70 p-3 dark:bg-rose-950/30">
-                      <p className="text-[11px] font-semibold text-rose-700 dark:text-rose-300">Closing Balance</p>
-                      <p className="mt-1 text-lg font-extrabold text-rose-600">{formatNPR(ledgerTotals.balance, currency)}</p>
+                    <div className="rounded-xl bg-teal-50/70 p-3 dark:bg-teal-950/30">
+                      <p className="text-[11px] font-semibold text-teal-700 dark:text-teal-300">Available Advance</p>
+                      <p className="mt-1 text-base font-extrabold text-teal-600">{formatNPR(activeStudentAdvance.available, currency)}</p>
+                    </div>
+                    <div className={`rounded-xl p-3 ${ledgerTotals.balance < 0 ? 'bg-teal-50/70 dark:bg-teal-950/30' : 'bg-rose-50/70 dark:bg-rose-950/30'}`}>
+                      <p className={`text-[11px] font-semibold ${ledgerTotals.balance < 0 ? 'text-teal-700 dark:text-teal-300' : 'text-rose-700 dark:text-rose-300'}`}>
+                        Closing Balance
+                      </p>
+                      <p className={`mt-1 text-base font-extrabold ${ledgerTotals.balance < 0 ? 'text-teal-600' : 'text-rose-600'}`}>
+                        {ledgerTotals.balance < 0
+                          ? `${formatNPR(Math.abs(ledgerTotals.balance), currency)} (Adv)`
+                          : formatNPR(ledgerTotals.balance, currency)}
+                      </p>
                     </div>
                   </div>
                 </Card>
@@ -1454,12 +1839,18 @@ export function FeesClient({
                                 <td className={ledgerTable.cellPadClass}>
                                   <span
                                     className={`inline-block w-fit rounded px-1.5 py-0.5 text-[10px] font-extrabold uppercase ${
-                                      entry.paymentRef
-                                        ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300'
-                                        : 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300'
+                                      entry.paymentRef?.payment_type === 'Advance'
+                                        ? 'bg-teal-100 text-teal-700 dark:bg-teal-950 dark:text-teal-300'
+                                        : entry.paymentRef
+                                          ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300'
+                                          : 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300'
                                     }`}
                                   >
-                                    {entry.paymentRef ? 'Receipt' : 'Bill'}
+                                    {entry.paymentRef?.payment_type === 'Advance'
+                                      ? 'Advance'
+                                      : entry.paymentRef
+                                        ? 'Receipt'
+                                        : 'Bill'}
                                   </span>
                                 </td>
                               )}
@@ -1474,6 +1865,11 @@ export function FeesClient({
                                   {entry.scholarshipLabel && (
                                     <div className="text-[11px] font-semibold text-amber-600">
                                       Scholarship: {entry.scholarshipLabel}
+                                    </div>
+                                  )}
+                                  {entry.advanceApplied > 0 && (
+                                    <div className="text-[11px] font-semibold text-teal-600">
+                                      Adjusted from Advance: {formatNPR(entry.advanceApplied, currency)}
                                     </div>
                                   )}
                                 </td>
@@ -1499,8 +1895,10 @@ export function FeesClient({
                                 </td>
                               )}
                               {ledgerTable.isVisible('balance') && (
-                                <td className={`${ledgerTable.cellPadClass} text-right font-extrabold text-rose-600`}>
-                                  {formatNPR(entry.balance, currency)}
+                                <td className={`${ledgerTable.cellPadClass} text-right font-extrabold ${entry.balance < 0 ? 'text-teal-600' : 'text-rose-600'}`}>
+                                  {entry.balance < 0
+                                    ? `${formatNPR(Math.abs(entry.balance), currency)} (Adv)`
+                                    : formatNPR(entry.balance, currency)}
                                 </td>
                               )}
                               {ledgerTable.isVisible('actions') && (
@@ -1660,7 +2058,14 @@ export function FeesClient({
                           <td className={`${invoiceTable.cellPadClass} text-right font-semibold`}>{formatNPR(inv.total_amount, currency)}</td>
                         )}
                         {invoiceTable.isVisible('paid') && (
-                          <td className={`${invoiceTable.cellPadClass} text-right text-emerald-600`}>{formatNPR(inv.paid_amount, currency)}</td>
+                          <td className={`${invoiceTable.cellPadClass} text-right text-emerald-600`}>
+                            <div>{formatNPR(inv.paid_amount, currency)}</div>
+                            {inv.advance_applied > 0 && (
+                              <div className="text-[10px] font-semibold text-teal-600">
+                                incl. Adv {formatNPR(inv.advance_applied, currency)}
+                              </div>
+                            )}
+                          </td>
                         )}
                         {invoiceTable.isVisible('balance') && (
                           <td className={`${invoiceTable.cellPadClass} text-right font-bold text-rose-600`}>{formatNPR(inv.balance_amount, currency)}</td>
@@ -1693,6 +2098,7 @@ export function FeesClient({
                                     setPayAmount(inv.balance_amount);
                                     setPayExtraDiscount(0);
                                     setPayDiscountNote('');
+                                    setPayAdvanceUse(0);
                                     setPayDate(getTodayAD());
                                   }}
                                 >
@@ -1751,6 +2157,7 @@ export function FeesClient({
                   <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-bold uppercase text-slate-500 dark:border-slate-800 dark:bg-slate-800/50">
                     {receiptTable.isVisible('receipt_number') && <th className={receiptTable.cellPadClass}>Receipt ID</th>}
                     {receiptTable.isVisible('date') && <th className={receiptTable.cellPadClass}>Date (BS)</th>}
+                    {receiptTable.isVisible('type') && <th className={receiptTable.cellPadClass}>Type</th>}
                     {receiptTable.isVisible('student') && <th className={receiptTable.cellPadClass}>Student</th>}
                     {receiptTable.isVisible('invoice_number') && <th className={receiptTable.cellPadClass}>Invoice ID</th>}
                     {receiptTable.isVisible('method') && <th className={receiptTable.cellPadClass}>Method</th>}
@@ -1770,6 +2177,19 @@ export function FeesClient({
                         {receiptTable.isVisible('date') && (
                           <td className={receiptTable.cellPadClass}>{adToBs(p.payment_date).readable} BS</td>
                         )}
+                        {receiptTable.isVisible('type') && (
+                          <td className={receiptTable.cellPadClass}>
+                            <span
+                              className={`inline-block rounded px-1.5 py-0.5 text-[10px] font-extrabold uppercase ${
+                                p.payment_type === 'Advance'
+                                  ? 'bg-teal-100 text-teal-700 dark:bg-teal-950 dark:text-teal-300'
+                                  : 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300'
+                              }`}
+                            >
+                              {p.payment_type}
+                            </span>
+                          </td>
+                        )}
                         {receiptTable.isVisible('student') && (
                           <td className={receiptTable.cellPadClass}>
                             <div className="font-bold">{p.student_name}</div>
@@ -1777,7 +2197,9 @@ export function FeesClient({
                           </td>
                         )}
                         {receiptTable.isVisible('invoice_number') && (
-                          <td className={`${receiptTable.cellPadClass} font-mono text-[11px] text-slate-400`}>{p.invoice_number}</td>
+                          <td className={`${receiptTable.cellPadClass} font-mono text-[11px] text-slate-400`}>
+                            {p.payment_type === 'Advance' ? 'Advance Deposit' : p.invoice_number}
+                          </td>
                         )}
                         {receiptTable.isVisible('method') && (
                           <td className={receiptTable.cellPadClass}>{p.payment_method}</td>
@@ -2059,6 +2481,10 @@ export function FeesClient({
                 Apply student scholarships/discounts
               </label>
               <label className="flex items-center gap-2 font-medium">
+                <input type="checkbox" checked={genApplyAdvance} onChange={(e) => setGenApplyAdvance(e.target.checked)} />
+                Auto-apply student&apos;s available advance balance
+              </label>
+              <label className="flex items-center gap-2 font-medium sm:col-span-2">
                 <input type="checkbox" checked={genSkipExisting} onChange={(e) => setGenSkipExisting(e.target.checked)} />
                 Skip students already billed this month
               </label>
@@ -2076,6 +2502,11 @@ export function FeesClient({
             <div className="flex flex-wrap gap-3 text-[11px] text-slate-600 dark:text-slate-400">
               {genSkipExisting && bulkPreview.alreadyBilledCount > 0 && (
                 <span>Already billed this month (skipped): <strong>{bulkPreview.alreadyBilledCount}</strong></span>
+              )}
+              {genApplyAdvance && bulkPreview.advanceAutoAppliedTotal > 0 && (
+                <span className="text-teal-700 dark:text-teal-300">
+                  Advance auto-applied: <strong>{formatNPR(bulkPreview.advanceAutoAppliedTotal, currency)}</strong> ({bulkPreview.advanceStudentsCount} student{bulkPreview.advanceStudentsCount === 1 ? '' : 's'})
+                </span>
               )}
               {bulkPreview.zeroFeeCount > 0 && (
                 <span className="text-amber-700 dark:text-amber-300">
@@ -2233,12 +2664,41 @@ export function FeesClient({
             </div>
           </div>
 
-          <div className="flex items-center justify-between rounded-xl bg-slate-100 px-4 py-3 text-sm font-bold dark:bg-slate-800">
-            <span>Net Billable Amount:</span>
-            <span className="text-lg text-indigo-600 dark:text-indigo-400">
-              {formatNPR(Math.max(0, sbTuition + sbAdmission + sbExam + sbOther + sbCustomAmount - sbDiscount), currency)}
-            </span>
-          </div>
+          {(() => {
+            const sbNet = Math.max(0, sbTuition + sbAdmission + sbExam + sbOther + sbCustomAmount - sbDiscount);
+            const sbAvailAdv = sbStudentId ? studentAdvanceMap.get(sbStudentId)?.available || 0 : 0;
+            const sbWillApply = sbApplyAdvance ? Math.min(sbAvailAdv, sbNet) : 0;
+            const sbDueAfterAdv = Math.max(0, sbNet - sbWillApply);
+            return (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between rounded-xl bg-slate-100 px-4 py-3 text-sm font-bold dark:bg-slate-800">
+                  <span>Net Billable Amount:</span>
+                  <span className="text-lg text-indigo-600 dark:text-indigo-400">
+                    {formatNPR(sbNet, currency)}
+                  </span>
+                </div>
+                {sbAvailAdv > 0 && (
+                  <div className="space-y-1.5 rounded-xl border border-teal-200 bg-teal-50/60 p-3 text-xs dark:border-teal-900/50 dark:bg-teal-950/30">
+                    <label className="flex items-center justify-between gap-2 font-semibold text-teal-800 dark:text-teal-200">
+                      <span className="flex items-center gap-2">
+                        <input
+                          type="checkbox"
+                          checked={sbApplyAdvance}
+                          onChange={(e) => setSbApplyAdvance(e.target.checked)}
+                        />
+                        Auto-apply available advance ({formatNPR(sbAvailAdv, currency)})
+                      </span>
+                      <span>Will settle: {formatNPR(sbWillApply, currency)}</span>
+                    </label>
+                    <div className="flex justify-between font-bold text-slate-700 dark:text-slate-200">
+                      <span>Due Balance After Advance:</span>
+                      <span>{formatNPR(sbDueAfterAdv, currency)}</span>
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
 
           <div>
             <label className="mb-1 block text-xs font-bold">Remarks</label>
@@ -2252,6 +2712,115 @@ export function FeesClient({
         </form>
       </Dialog>
 
+      {/* Receive Advance Payment Dialog */}
+      <Dialog
+        open={advOpen}
+        onOpenChange={setAdvOpen}
+        title="Receive Parent Advance Payment"
+        description="Deposit an advance balance for a student; optionally auto-settle any existing unpaid bills first."
+        maxWidthClass="max-w-md"
+      >
+        {(() => {
+          const selectedStudent = students.find((s) => s.id === advStudentId) || null;
+          const currentAdv = selectedStudent ? studentAdvanceMap.get(selectedStudent.id)?.available || 0 : 0;
+          const unpaidTotal = selectedStudent
+            ? invoices.filter((i) => i.student_id === selectedStudent.id && i.balance_amount > 0).reduce((s, i) => s + i.balance_amount, 0)
+            : 0;
+          const amt = Math.max(0, Number(advAmount) || 0);
+          const willSettle = advAutoSettle ? Math.min(amt, unpaidTotal) : 0;
+          const willRemainAdv = Math.max(0, amt - willSettle);
+          return (
+            <form onSubmit={handleReceiveAdvance} className="space-y-4">
+              <div>
+                <label className="mb-1 block text-xs font-bold">Student *</label>
+                <Select required value={advStudentId} onChange={(e) => setAdvStudentId(e.target.value)}>
+                  <option value="">-- Choose Student --</option>
+                  {students.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.student_code} — {s.full_name} ({s.class_name})
+                    </option>
+                  ))}
+                </Select>
+              </div>
+
+              {selectedStudent && (
+                <div className="grid grid-cols-2 gap-2 rounded-xl bg-slate-50 p-3 text-xs dark:bg-slate-800">
+                  <div>
+                    <span className="text-slate-500">Current Unpaid Dues:</span>
+                    <div className="font-bold text-rose-600">{formatNPR(unpaidTotal, currency)}</div>
+                  </div>
+                  <div className="text-right">
+                    <span className="text-slate-500">Current Advance Balance:</span>
+                    <div className="font-bold text-teal-600">{formatNPR(currentAdv, currency)}</div>
+                  </div>
+                </div>
+              )}
+
+              <div>
+                <label className="mb-1 block text-xs font-bold">Advance Deposit Amount ({currency}) *</label>
+                <Input
+                  type="number"
+                  step="0.01"
+                  min={1}
+                  required
+                  value={advAmount}
+                  onChange={(e) => setAdvAmount(Number(e.target.value))}
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-bold">Payment Date (BS)</label>
+                <BSDatePicker value={advDate} onChange={setAdvDate} />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1 block text-xs font-bold">Payment Method</label>
+                  <Select value={advMethod} onChange={(e) => setAdvMethod(e.target.value as typeof advMethod)}>
+                    <option value="Cash">Cash</option>
+                    <option value="QR / Digital">QR / Digital</option>
+                    <option value="Bank Transfer">Bank Transfer</option>
+                    <option value="Cheque">Cheque</option>
+                  </Select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-bold">Ref No (Optional)</label>
+                  <Input value={advRef} onChange={(e) => setAdvRef(e.target.value)} placeholder="Txn / Cheque #" />
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-bold">Remarks</label>
+                <Input value={advRemarks} onChange={(e) => setAdvRemarks(e.target.value)} placeholder="e.g. Advance for upcoming 3 months" />
+              </div>
+
+              {unpaidTotal > 0 && (
+                <div className="space-y-1.5 rounded-xl border border-teal-200 bg-teal-50/60 p-3 text-xs dark:border-teal-900/50 dark:bg-teal-950/30">
+                  <label className="flex items-center gap-2 font-semibold text-teal-800 dark:text-teal-200">
+                    <input
+                      type="checkbox"
+                      checked={advAutoSettle}
+                      onChange={(e) => setAdvAutoSettle(e.target.checked)}
+                    />
+                    Auto-settle existing unpaid invoices first (oldest first)
+                  </label>
+                  {amt > 0 && (
+                    <div className="text-[11px] text-slate-600 dark:text-slate-300">
+                      Settling dues: <strong>{formatNPR(willSettle, currency)}</strong> • Remaining as Advance Credit: <strong className="text-teal-700 dark:text-teal-300">{formatNPR(willRemainAdv, currency)}</strong>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div className="flex justify-end gap-2">
+                <Button type="button" variant="outline" onClick={() => setAdvOpen(false)}>Cancel</Button>
+                <Button type="submit" disabled={saving}>{saving ? 'Saving...' : 'Save & Print Advance Receipt'}</Button>
+              </div>
+            </form>
+          );
+        })()}
+      </Dialog>
+
       {/* Collect Payment Dialog */}
       <Dialog
         open={Boolean(payInvoice)}
@@ -2261,7 +2830,11 @@ export function FeesClient({
       >
         {payInvoice && (() => {
           const safeExtra = Math.min(payInvoice.balance_amount, Math.max(0, Number(payExtraDiscount) || 0));
-          const effectiveDue = Math.max(0, payInvoice.balance_amount - safeExtra);
+          const afterDisc = Math.max(0, payInvoice.balance_amount - safeExtra);
+          const availAdv = studentAdvanceMap.get(payInvoice.student_id)?.available || 0;
+          const safeAdvUse = Math.min(availAdv, afterDisc, Math.max(0, Number(payAdvanceUse) || 0));
+          const remainingCashDue = Math.max(0, afterDisc - safeAdvUse);
+          const excessAdv = Math.max(0, (Number(payAmount) || 0) - remainingCashDue);
           return (
             <form onSubmit={handleRecordPayment} className="space-y-4">
               <div className="rounded-xl bg-slate-50 p-3.5 text-sm dark:bg-slate-800">
@@ -2283,14 +2856,50 @@ export function FeesClient({
                     <span>Current Invoice Balance:</span>
                     <span className="font-bold text-rose-600">{formatNPR(payInvoice.balance_amount, currency)}</span>
                   </div>
-                  {safeExtra > 0 && (
+                  {(safeExtra > 0 || safeAdvUse > 0) && (
                     <div className="flex justify-between font-bold text-emerald-700">
-                      <span>Payable After Spot Discount:</span>
-                      <span>{formatNPR(effectiveDue, currency)}</span>
+                      <span>Cash Payable After Discount &amp; Advance:</span>
+                      <span>{formatNPR(remainingCashDue, currency)}</span>
                     </div>
                   )}
                 </div>
               </div>
+
+              {availAdv > 0 && (
+                <div className="space-y-2 rounded-xl border border-teal-200 bg-teal-50/60 p-3 dark:border-teal-900/50 dark:bg-teal-950/20">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-bold text-teal-800 dark:text-teal-200">
+                      Available Advance: {formatNPR(availAdv, currency)}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const maxApply = Math.min(availAdv, afterDisc);
+                        setPayAdvanceUse(maxApply);
+                        setPayAmount(Math.max(0, afterDisc - maxApply));
+                      }}
+                      className="rounded-md bg-teal-600 px-2 py-0.5 text-[10px] font-bold text-white hover:bg-teal-700 cursor-pointer"
+                    >
+                      Apply Max
+                    </button>
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-bold">Use Advance Balance ({currency})</label>
+                    <Input
+                      type="number"
+                      min={0}
+                      max={Math.min(availAdv, afterDisc)}
+                      step="0.01"
+                      value={payAdvanceUse}
+                      onChange={(e) => {
+                        const a = Math.min(availAdv, afterDisc, Math.max(0, Number(e.target.value) || 0));
+                        setPayAdvanceUse(a);
+                        setPayAmount(Math.max(0, afterDisc - a));
+                      }}
+                    />
+                  </div>
+                </div>
+              )}
 
               <div className="grid grid-cols-2 gap-3 rounded-xl border border-amber-200 bg-amber-50/40 p-3 dark:border-amber-900/50 dark:bg-amber-950/20">
                 <div>
@@ -2304,7 +2913,10 @@ export function FeesClient({
                     onChange={(e) => {
                       const d = Math.min(payInvoice.balance_amount, Math.max(0, Number(e.target.value) || 0));
                       setPayExtraDiscount(d);
-                      setPayAmount(Math.max(0, payInvoice.balance_amount - d));
+                      const nextAfterDisc = Math.max(0, payInvoice.balance_amount - d);
+                      const clampedAdv = Math.min(availAdv, nextAfterDisc, payAdvanceUse);
+                      setPayAdvanceUse(clampedAdv);
+                      setPayAmount(Math.max(0, nextAfterDisc - clampedAdv));
                     }}
                   />
                 </div>
@@ -2319,16 +2931,22 @@ export function FeesClient({
               </div>
 
               <div>
-                <label className="mb-1 block text-xs font-bold">Amount Paid ({currency}) *</label>
+                <label className="mb-1 block text-xs font-bold">
+                  Amount Paid ({currency}) <span className="font-normal text-slate-500">(excess saves as Advance)</span>
+                </label>
                 <Input
                   type="number"
                   step="0.01"
-                  max={effectiveDue}
-                  min={safeExtra > 0 ? 0 : 1}
+                  min={0}
                   required
                   value={payAmount}
                   onChange={(e) => setPayAmount(Number(e.target.value))}
                 />
+                {excessAdv > 0 && (
+                  <p className="mt-1 text-xs font-semibold text-teal-600">
+                    Excess {formatNPR(excessAdv, currency)} will be credited to Student Advance Balance.
+                  </p>
+                )}
               </div>
               <div>
                 <label className="mb-1 block text-xs font-bold">Payment Date (BS)</label>
@@ -2366,10 +2984,12 @@ export function FeesClient({
       <Dialog
         open={Boolean(printPayment) && printMode === 'receipt'}
         onOpenChange={(o) => !o && setPrintPayment(null)}
-        title="Official Fee Receipt"
+        title={printPayment?.payment_type === 'Advance' ? 'Official Advance Payment Receipt' : 'Official Fee Receipt'}
         maxWidthClass="max-w-xl"
       >
         {printPayment && (() => {
+          const isAdvance = printPayment.payment_type === 'Advance';
+          const currentAdvAvail = studentAdvanceMap.get(printPayment.student_id)?.available || 0;
           const grossSum =
             printPayment.tuition_amount +
             printPayment.admission_amount +
@@ -2392,8 +3012,14 @@ export function FeesClient({
                     <p className="text-[11px] text-slate-400">{settings?.email}</p>
                   </div>
                   <div className="text-right">
-                    <span className="inline-block rounded border border-indigo-200 bg-indigo-50 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-indigo-700">
-                      Official Fee Receipt
+                    <span
+                      className={`inline-block rounded border px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider ${
+                        isAdvance
+                          ? 'border-teal-200 bg-teal-50 text-teal-700'
+                          : 'border-indigo-200 bg-indigo-50 text-indigo-700'
+                      }`}
+                    >
+                      {isAdvance ? 'Official Advance Receipt' : 'Official Fee Receipt'}
                     </span>
                     <p className="mt-1.5 text-sm font-extrabold">{printPayment.receipt_number}</p>
                     <p className="text-xs text-slate-500">{adToBs(printPayment.payment_date).readable} BS</p>
@@ -2403,83 +3029,136 @@ export function FeesClient({
                 <div className="grid grid-cols-2 gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs">
                   <div><span className="text-slate-500">Student:</span> <strong className="text-sm">{printPayment.student_name}</strong></div>
                   <div className="text-right"><span className="text-slate-500">Student ID:</span> <strong>{printPayment.student_code}</strong></div>
-                  <div><span className="text-slate-500">Invoice Ref:</span> <strong>{printPayment.invoice_number}</strong></div>
-                  <div className="text-right">
-                    <span className="text-slate-500">Billing Period:</span>{' '}
-                    <strong>
-                      {printPayment.billing_month_bs ? `${getBSMonthName(printPayment.billing_month_bs)} ${printPayment.billing_year_bs} BS` : '-'}
-                    </strong>
-                  </div>
-                  {printPayment.invoice_title && (
-                    <div className="col-span-2 border-t border-slate-200 pt-1">
-                      <span className="text-slate-500">Bill Title:</span> <strong>{printPayment.invoice_title}</strong>
-                    </div>
+                  {isAdvance ? (
+                    <>
+                      <div><span className="text-slate-500">Receipt Type:</span> <strong>Advance Deposit</strong></div>
+                      <div className="text-right">
+                        <span className="text-slate-500">Available Advance Credit:</span>{' '}
+                        <strong className="text-teal-700">{formatNPR(currentAdvAvail, currency)}</strong>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div><span className="text-slate-500">Invoice Ref:</span> <strong>{printPayment.invoice_number}</strong></div>
+                      <div className="text-right">
+                        <span className="text-slate-500">Billing Period:</span>{' '}
+                        <strong>
+                          {printPayment.billing_month_bs ? `${getBSMonthName(printPayment.billing_month_bs)} ${printPayment.billing_year_bs} BS` : '-'}
+                        </strong>
+                      </div>
+                      {printPayment.invoice_title && (
+                        <div className="col-span-2 border-t border-slate-200 pt-1">
+                          <span className="text-slate-500">Bill Title:</span> <strong>{printPayment.invoice_title}</strong>
+                        </div>
+                      )}
+                    </>
                   )}
                 </div>
 
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="border-b-2 border-slate-300 text-xs font-bold uppercase text-slate-500">
-                      <th className="py-2 text-left">Fee Particulars</th>
-                      <th className="py-2 text-right">Amount</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-200">
-                    {printPayment.tuition_amount > 0 && (
-                      <tr><td className="py-1.5">Monthly Tuition Fee</td><td className="py-1.5 text-right">{formatNPR(printPayment.tuition_amount, currency)}</td></tr>
-                    )}
-                    {printPayment.admission_amount > 0 && (
-                      <tr><td className="py-1.5">Admission Fee</td><td className="py-1.5 text-right">{formatNPR(printPayment.admission_amount, currency)}</td></tr>
-                    )}
-                    {printPayment.exam_amount > 0 && (
-                      <tr><td className="py-1.5">Examination Fee</td><td className="py-1.5 text-right">{formatNPR(printPayment.exam_amount, currency)}</td></tr>
-                    )}
-                    {printPayment.other_amount > 0 && (
-                      <tr><td className="py-1.5">Other Monthly Charges</td><td className="py-1.5 text-right">{formatNPR(printPayment.other_amount, currency)}</td></tr>
-                    )}
-                    {printPayment.custom_charge_amount > 0 && (
-                      <tr>
-                        <td className="py-1.5">{printPayment.custom_charge_label || 'Custom Charge'}</td>
-                        <td className="py-1.5 text-right">{formatNPR(printPayment.custom_charge_amount, currency)}</td>
+                {isAdvance ? (
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="border-b-2 border-slate-300 text-xs font-bold uppercase text-slate-500">
+                        <th className="py-2 text-left">Particulars</th>
+                        <th className="py-2 text-right">Amount</th>
                       </tr>
-                    )}
-                    <tr className="bg-slate-50/70 font-semibold">
-                      <td className="py-1.5 pl-2">Gross Fee Subtotal</td>
-                      <td className="py-1.5 pr-2 text-right">{formatNPR(grossSubtotal, currency)}</td>
-                    </tr>
-                    <tr className={printPayment.discount_amount > 0 ? 'bg-amber-50/60 font-semibold text-amber-800' : 'text-slate-500'}>
-                      <td className="py-1.5 pl-2">
-                        Less: Scholarship / Discount
-                        {printPayment.scholarship_label ? ` (${printPayment.scholarship_label})` : ''}
-                      </td>
-                      <td className="py-1.5 pr-2 text-right">
-                        {printPayment.discount_amount > 0
-                          ? `- ${formatNPR(printPayment.discount_amount, currency)}`
-                          : formatNPR(0, currency)}
-                      </td>
-                    </tr>
-                    <tr className="border-t border-slate-300 font-bold">
-                      <td className="py-2 pl-2">Net Payable Amount</td>
-                      <td className="py-2 pr-2 text-right">{formatNPR(printPayment.invoice_total, currency)}</td>
-                    </tr>
-                    <tr className="bg-emerald-50 font-extrabold text-emerald-800">
-                      <td className="py-2 pl-2">
-                        Amount Collected ({printPayment.payment_method}
-                        {printPayment.reference_number ? ` • Ref: ${printPayment.reference_number}` : ''})
-                      </td>
-                      <td className="py-2 pr-2 text-right">{formatNPR(printPayment.amount_paid, currency)}</td>
-                    </tr>
-                    <tr>
-                      <td className="py-1.5 pl-2 text-xs text-slate-600">Remaining Invoice Balance Due</td>
-                      <td className="py-1.5 pr-2 text-right text-xs font-extrabold text-rose-600">
-                        {formatNPR(printPayment.invoice_balance, currency)}
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200">
+                      <tr className="bg-teal-50/70 font-extrabold text-teal-900">
+                        <td className="py-2.5 pl-2">
+                          Advance Fee Deposit ({printPayment.payment_method}
+                          {printPayment.reference_number ? ` • Ref: ${printPayment.reference_number}` : ''})
+                        </td>
+                        <td className="py-2.5 pr-2 text-right">{formatNPR(printPayment.amount_paid, currency)}</td>
+                      </tr>
+                      <tr>
+                        <td className="py-2 pl-2 text-xs text-slate-600">Total Remaining Advance Credit on Account</td>
+                        <td className="py-2 pr-2 text-right text-xs font-extrabold text-teal-700">
+                          {formatNPR(currentAdvAvail, currency)}
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                ) : (
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="border-b-2 border-slate-300 text-xs font-bold uppercase text-slate-500">
+                        <th className="py-2 text-left">Fee Particulars</th>
+                        <th className="py-2 text-right">Amount</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200">
+                      {printPayment.tuition_amount > 0 && (
+                        <tr><td className="py-1.5">Monthly Tuition Fee</td><td className="py-1.5 text-right">{formatNPR(printPayment.tuition_amount, currency)}</td></tr>
+                      )}
+                      {printPayment.admission_amount > 0 && (
+                        <tr><td className="py-1.5">Admission Fee</td><td className="py-1.5 text-right">{formatNPR(printPayment.admission_amount, currency)}</td></tr>
+                      )}
+                      {printPayment.exam_amount > 0 && (
+                        <tr><td className="py-1.5">Examination Fee</td><td className="py-1.5 text-right">{formatNPR(printPayment.exam_amount, currency)}</td></tr>
+                      )}
+                      {printPayment.other_amount > 0 && (
+                        <tr><td className="py-1.5">Other Monthly Charges</td><td className="py-1.5 text-right">{formatNPR(printPayment.other_amount, currency)}</td></tr>
+                      )}
+                      {printPayment.custom_charge_amount > 0 && (
+                        <tr>
+                          <td className="py-1.5">{printPayment.custom_charge_label || 'Custom Charge'}</td>
+                          <td className="py-1.5 text-right">{formatNPR(printPayment.custom_charge_amount, currency)}</td>
+                        </tr>
+                      )}
+                      <tr className="bg-slate-50/70 font-semibold">
+                        <td className="py-1.5 pl-2">Gross Fee Subtotal</td>
+                        <td className="py-1.5 pr-2 text-right">{formatNPR(grossSubtotal, currency)}</td>
+                      </tr>
+                      <tr className={printPayment.discount_amount > 0 ? 'bg-amber-50/60 font-semibold text-amber-800' : 'text-slate-500'}>
+                        <td className="py-1.5 pl-2">
+                          Less: Scholarship / Discount
+                          {printPayment.scholarship_label ? ` (${printPayment.scholarship_label})` : ''}
+                        </td>
+                        <td className="py-1.5 pr-2 text-right">
+                          {printPayment.discount_amount > 0
+                            ? `- ${formatNPR(printPayment.discount_amount, currency)}`
+                            : formatNPR(0, currency)}
+                        </td>
+                      </tr>
+                      <tr className="border-t border-slate-300 font-bold">
+                        <td className="py-2 pl-2">Net Payable Amount</td>
+                        <td className="py-2 pr-2 text-right">{formatNPR(printPayment.invoice_total, currency)}</td>
+                      </tr>
+                      {printPayment.invoice_advance_applied > 0 && (
+                        <tr className="bg-teal-50/60 font-semibold text-teal-800">
+                          <td className="py-1.5 pl-2">Adjusted from Advance Balance</td>
+                          <td className="py-1.5 pr-2 text-right">- {formatNPR(printPayment.invoice_advance_applied, currency)}</td>
+                        </tr>
+                      )}
+                      <tr className="bg-emerald-50 font-extrabold text-emerald-800">
+                        <td className="py-2 pl-2">
+                          Amount Collected ({printPayment.payment_method}
+                          {printPayment.reference_number ? ` • Ref: ${printPayment.reference_number}` : ''})
+                        </td>
+                        <td className="py-2 pr-2 text-right">{formatNPR(printPayment.amount_paid, currency)}</td>
+                      </tr>
+                      {(printPayment.excess_advance_credited || 0) > 0 && (
+                        <tr className="bg-teal-50 font-semibold text-teal-800">
+                          <td className="py-1.5 pl-2">Overpayment Credited to Advance Balance</td>
+                          <td className="py-1.5 pr-2 text-right">+ {formatNPR(printPayment.excess_advance_credited!, currency)}</td>
+                        </tr>
+                      )}
+                      <tr>
+                        <td className="py-1.5 pl-2 text-xs text-slate-600">Remaining Invoice Balance Due</td>
+                        <td className="py-1.5 pr-2 text-right text-xs font-extrabold text-rose-600">
+                          {formatNPR(printPayment.invoice_balance, currency)}
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                )}
 
                 <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs">
-                  <div><strong>Amount in Words:</strong> {numberToWordsNPR(printPayment.amount_paid)}</div>
+                  <div>
+                    <strong>Amount in Words:</strong>{' '}
+                    {numberToWordsNPR(printPayment.amount_paid + (printPayment.excess_advance_credited || 0))}
+                  </div>
                   {printPayment.remarks && (
                     <div className="mt-1 text-slate-600"><strong>Remarks:</strong> {printPayment.remarks}</div>
                   )}
@@ -2556,12 +3235,15 @@ export function FeesClient({
                       <td className="py-1.5">
                         {e.particulars}
                         {e.scholarshipLabel ? ` [${e.scholarshipLabel}]` : ''}
+                        {e.advanceApplied > 0 ? ` [Adv: ${formatNPR(e.advanceApplied, currency)}]` : ''}
                       </td>
                       <td className="py-1.5 text-right">{e.gross > 0 ? formatNPR(e.gross, currency) : '-'}</td>
                       <td className="py-1.5 text-right text-amber-700">{e.discount > 0 ? `- ${formatNPR(e.discount, currency)}` : '-'}</td>
                       <td className="py-1.5 text-right">{e.debit > 0 ? formatNPR(e.debit, currency) : '-'}</td>
                       <td className="py-1.5 text-right text-emerald-700">{e.credit > 0 ? formatNPR(e.credit, currency) : '-'}</td>
-                      <td className="py-1.5 text-right font-bold">{formatNPR(e.balance, currency)}</td>
+                      <td className={`py-1.5 text-right font-bold ${e.balance < 0 ? 'text-teal-700' : ''}`}>
+                        {e.balance < 0 ? `${formatNPR(Math.abs(e.balance), currency)} (Adv)` : formatNPR(e.balance, currency)}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -2571,7 +3253,11 @@ export function FeesClient({
                     <td className="py-2 text-right text-amber-700">{formatNPR(ledgerTotals.disc, currency)}</td>
                     <td className="py-2 text-right">{formatNPR(ledgerTotals.dr, currency)}</td>
                     <td className="py-2 text-right text-emerald-700">{formatNPR(ledgerTotals.cr, currency)}</td>
-                    <td className="py-2 text-right text-rose-700">{formatNPR(ledgerTotals.balance, currency)}</td>
+                    <td className={`py-2 text-right ${ledgerTotals.balance < 0 ? 'text-teal-700' : 'text-rose-700'}`}>
+                      {ledgerTotals.balance < 0
+                        ? `${formatNPR(Math.abs(ledgerTotals.balance), currency)} (Adv)`
+                        : formatNPR(ledgerTotals.balance, currency)}
+                    </td>
                   </tr>
                 </tfoot>
               </table>

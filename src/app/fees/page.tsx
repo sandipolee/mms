@@ -48,7 +48,7 @@ export default async function FeesPage({
       .order('created_at', { ascending: false }),
     supabase
       .from('fee_payments')
-      .select('*, students(student_code, full_name), fee_invoices(invoice_number, invoice_title, billing_month_bs, billing_year_bs, total_amount, discount_amount, scholarship_label, tuition_amount, admission_amount, exam_amount, other_amount, custom_charge_label, custom_charge_amount, balance_amount)')
+      .select('*, students(student_code, full_name), fee_invoices(invoice_number, invoice_title, billing_month_bs, billing_year_bs, total_amount, discount_amount, scholarship_label, tuition_amount, admission_amount, exam_amount, other_amount, custom_charge_label, custom_charge_amount, advance_applied, balance_amount)')
       .order('created_at', { ascending: false }),
     supabase.from('school_settings').select('*').limit(1).maybeSingle(),
   ]);
@@ -113,6 +113,7 @@ export default async function FeesPage({
       other_amount: Number(i.other_amount),
       custom_charge_label: i.custom_charge_label || null,
       custom_charge_amount: Number(i.custom_charge_amount || 0),
+      advance_applied: Number(i.advance_applied || 0),
       discount_amount: Number(i.discount_amount),
       scholarship_label: i.scholarship_label || null,
       total_amount: Number(i.total_amount),
@@ -139,13 +140,16 @@ export default async function FeesPage({
       other_amount?: number;
       custom_charge_label?: string | null;
       custom_charge_amount?: number;
+      advance_applied?: number;
       balance_amount?: number;
     } | null;
+    const paymentType = (p.payment_type === 'Advance' ? 'Advance' : 'Invoice') as 'Invoice' | 'Advance';
     return {
       id: p.id,
       receipt_number: p.receipt_number,
-      invoice_id: p.invoice_id,
-      invoice_number: inv?.invoice_number || '-',
+      invoice_id: p.invoice_id || null,
+      payment_type: paymentType,
+      invoice_number: paymentType === 'Advance' ? 'ADVANCE' : inv?.invoice_number || '-',
       invoice_title: inv?.invoice_title || null,
       billing_month_bs: inv?.billing_month_bs || null,
       billing_year_bs: inv?.billing_year_bs || null,
@@ -155,6 +159,7 @@ export default async function FeesPage({
       other_amount: Number(inv?.other_amount || 0),
       custom_charge_label: inv?.custom_charge_label || null,
       custom_charge_amount: Number(inv?.custom_charge_amount || 0),
+      invoice_advance_applied: Number(inv?.advance_applied || 0),
       discount_amount: Number(inv?.discount_amount || 0),
       scholarship_label: inv?.scholarship_label || null,
       invoice_total: Number(inv?.total_amount || 0),
