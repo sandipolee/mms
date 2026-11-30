@@ -7,7 +7,7 @@ import type { AcademicSession, SchoolSettings, UserProfile } from '@/types/datab
 export const dynamic = 'force-dynamic';
 
 export default async function SettingsPage() {
-  const { user, schoolName } = await requireRole(['Administrator', 'Principal']);
+  const { user, schoolName, schoolLogoUrl } = await requireRole(['Administrator', 'Principal']);
   const supabase = await createClient();
 
   const [{ data: settingsData }, { data: sessionsData }, { data: staffData }] = await Promise.all([
@@ -17,7 +17,7 @@ export default async function SettingsPage() {
   ]);
 
   return (
-    <AppShell user={user!} schoolName={schoolName}>
+    <AppShell user={user!} schoolName={schoolName} schoolLogoUrl={schoolLogoUrl}>
       <SettingsClient
         initialSettings={(settingsData as SchoolSettings) || null}
         sessions={(sessionsData || []) as AcademicSession[]}

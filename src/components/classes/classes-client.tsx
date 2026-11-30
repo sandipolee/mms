@@ -185,16 +185,23 @@ export function ClassesClient({
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-extrabold tracking-tight">Classes &amp; Academic Sessions</h1>
-          <p className="text-sm text-slate-500 dark:text-slate-400">
-            Manage Montessori grades (PG, Nursery, LKG, UKG, Grade One), teachers, and capacities
-          </p>
+        <div className="flex items-start gap-3">
+          <div className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#1d4ed8] text-white shadow-sm">
+            <Users className="h-5 w-5" />
+          </div>
+          <div>
+            <h1 className="text-2xl font-extrabold tracking-tight text-[#0d2a5c] dark:text-white">
+              Classes &amp; Academic Sessions
+            </h1>
+            <p className="text-sm text-slate-500 dark:text-slate-400">
+              Manage Montessori grades (PG, Nursery, LKG, UKG, Grade One), teachers, and capacities
+            </p>
+          </div>
         </div>
         {isAdmin && (
           <div className="flex gap-2">
             <Button variant="outline" onClick={() => setSessionModal(true)}>
-              <Calendar className="h-4 w-4" />
+              <Calendar className="h-4 w-4 text-[#1d4ed8]" />
               New Session
             </Button>
             <Button onClick={openNewClass}>
@@ -210,32 +217,32 @@ export function ClassesClient({
         {classes.map((c) => {
           const pct = Math.min(100, Math.round((c.enrolled_count / (c.capacity || 30)) * 100));
           return (
-            <Card key={c.id}>
+            <Card key={c.id} className="transition hover:shadow-md">
               <CardHeader className="flex-row items-start justify-between space-y-0 pb-3">
                 <div>
                   <Badge>{c.short_code}</Badge>
-                  <CardTitle className="mt-2 text-lg">{c.name}</CardTitle>
+                  <CardTitle className="mt-2 text-lg text-[#0d2a5c] dark:text-white">{c.name}</CardTitle>
                   <p className="mt-0.5 text-xs text-slate-500">
                     Teacher: {c.class_teacher?.full_name || 'Unassigned'}
                   </p>
                 </div>
                 {isAdmin && (
                   <Button variant="ghost" size="icon" onClick={() => openEditClass(c)}>
-                    <Edit2 className="h-4 w-4" />
+                    <Edit2 className="h-4 w-4 text-[#1d4ed8]" />
                   </Button>
                 )}
               </CardHeader>
               <CardContent className="space-y-3">
                 <div className="flex items-baseline justify-between text-sm">
-                  <span className="font-bold">
+                  <span className="font-bold text-[#0d2a5c] dark:text-white">
                     {c.enrolled_count} <span className="font-normal text-slate-500">/ {c.capacity} seats</span>
                   </span>
-                  <span className="text-xs font-semibold text-indigo-600">{pct}% full</span>
+                  <span className="text-xs font-bold text-[#1d4ed8]">{pct}% full</span>
                 </div>
-                <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
-                  <div className="h-full rounded-full bg-indigo-600" style={{ width: `${pct}%` }} />
+                <div className="h-2 w-full overflow-hidden rounded-full bg-blue-50 dark:bg-slate-800">
+                  <div className="h-full rounded-full bg-[#1d4ed8]" style={{ width: `${pct}%` }} />
                 </div>
-                <Button variant="outline" size="sm" className="w-full" onClick={() => setRosterClass(c)}>
+                <Button variant="soft" size="sm" className="w-full" onClick={() => setRosterClass(c)}>
                   <Users className="h-4 w-4" />
                   View Students ({c.enrolled_count})
                 </Button>

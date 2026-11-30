@@ -6,8 +6,13 @@ import type { AcademicSession, DiscountType, SchoolClass } from '@/types/databas
 
 export const dynamic = 'force-dynamic';
 
-export default async function StudentsPage() {
-  const { user, schoolName } = await requireRole();
+export default async function StudentsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ action?: string }>;
+}) {
+  const { user, schoolName, schoolLogoUrl, currency } = await requireRole();
+  const params = await searchParams;
   const supabase = await createClient();
 
   const [{ data: studentsData }, { data: classesData }, { data: sessionsData }] = await Promise.all([
@@ -16,7 +21,8 @@ export default async function StudentsPage() {
       .select(`
         *,
         enrollments(id, class_id, academic_session_id, roll_number, status, classes(name), academic_sessions(name)),
-        student_parents(parent_id, parents(*))
+        student_parents(parent_id, parents(*)),
+        fee_invoices(id, invoice_title, billing_month_bs, billing_year_bs, total_amount, balance_amount, status, created_at)
       `)
       .order('student_code', { ascending: true }),
     supabase.from('classes').select('*').order('sort_order', { ascending: true }),
@@ -27,6 +33,22 @@ export default async function StudentsPage() {
     const enr = Array.isArray(row.enrollments) ? row.enrollments[0] : null;
     const sp = Array.isArray(row.student_parents) ? row.student_parents[0] : null;
     const parent = sp?.parents || null;
+    const invs = Array.isArray(row.fee_invoices)
+      ? (row.fee_invoices as Array<{
+          id: string;
+          invoice_title: string | null;
+          billing_month_bs: number;
+          billing_year_bs: number;
+          total_amount: number;
+          balance_amount: number;
+          status: string;
+          created_at: string;
+        }>)
+          .slice()
+          .sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''))
+          .slice(0, 4)
+      : [];
+
     return {
       id: row.id,
       student_code: row.student_code,
@@ -56,17 +78,28 @@ export default async function StudentsPage() {
       parent_email: parent?.email || null,
       occupation: parent?.occupation || null,
       parent_address: parent?.address || null,
+      recent_fees: invs.map((i) => ({
+        id: i.id,
+        title: i.invoice_title,
+        billing_month_bs: i.billing_month_bs,
+        billing_year_bs: i.billing_year_bs,
+        total_amount: Number(i.total_amount || 0),
+        balance_amount: Number(i.balance_amount || 0),
+        status: i.status,
+      })),
     };
   });
 
   return (
-    <AppShell user={user!} schoolName={schoolName}>
+    <AppShell user={user!} schoolName={schoolName} schoolLogoUrl={schoolLogoUrl}>
       <StudentsClient
         initialStudents={initialStudents}
         classes={(classesData || []) as SchoolClass[]}
         sessions={(sessionsData || []) as AcademicSession[]}
         userRole={user!.role}
         schoolName={schoolName}
+        currency={currency}
+        initialAction={params.action || ''}
       />
     </AppShell>
   );

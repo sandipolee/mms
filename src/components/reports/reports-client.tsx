@@ -6,12 +6,13 @@ import {
   Printer,
   Users,
   UserPlus,
-  Award,
-  Wallet,
-  AlertCircle,
+  Gift,
+  FileSpreadsheet,
+  Clock,
   Receipt,
   Search,
   RotateCcw,
+  BarChart3,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -28,6 +29,7 @@ import { Button } from '@/components/ui/button';
 import { Select, Input } from '@/components/ui/input';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
+import { SchoolCrest } from '@/components/ui/school-crest';
 import {
   TableColumnToggle,
   useTableCustomization,
@@ -64,18 +66,19 @@ const REP_PAYMENT_COLUMNS: ColumnDef[] = [
 ];
 
 type ReportType =
-  | 'students_by_class'
-  | 'admissions'
-  | 'scholarships'
   | 'monthly_collection'
   | 'outstanding_fees'
-  | 'payment_history';
+  | 'scholarships'
+  | 'payment_history'
+  | 'students_by_class'
+  | 'admissions';
 
 export function ReportsClient({
   classes,
   sessions,
   currency,
   schoolName,
+  schoolLogoUrl,
   students,
   invoices,
   payments,
@@ -84,6 +87,7 @@ export function ReportsClient({
   sessions: AcademicSession[];
   currency: string;
   schoolName: string;
+  schoolLogoUrl?: string | null;
   students: {
     id: string;
     student_code: string;
@@ -126,7 +130,8 @@ export function ReportsClient({
   }[];
 }) {
   const todayBs = getTodayBS();
-  const [reportType, setReportType] = useState<ReportType>('students_by_class');
+  const [categoryTab, setCategoryTab] = useState<'fee' | 'student'>('fee');
+  const [reportType, setReportType] = useState<ReportType>('monthly_collection');
   const [search, setSearch] = useState('');
   const [classFilter, setClassFilter] = useState('ALL');
   const [sessionFilter, setSessionFilter] = useState('ALL');
@@ -181,64 +186,63 @@ export function ReportsClient({
     });
   }, [payments, classFilter, studentClassMap, studentFilter, fromDate, toDate, search]);
 
-  // Global counts for the 6-card selector
+  // 2x3 Report Tile Grid matching the bottom-right Reports mockup
   const selectorCards: {
     id: ReportType;
+    category: 'fee' | 'student';
     title: string;
     metric: string;
     icon: React.ComponentType<{ className?: string }>;
-    accent: string;
   }[] = useMemo(() => {
     const schCount = students.filter((s) => s.discount_type !== 'None' && s.discount_value > 0).length;
     const totalCol = payments.reduce((s, p) => s + p.amount_paid, 0);
     const totalDue = invoices.reduce((s, i) => s + i.balance_amount, 0);
     return [
       {
-        id: 'students_by_class',
-        title: 'Student List',
-        metric: `${students.length} students`,
-        icon: Users,
-        accent: 'text-indigo-600 bg-indigo-50 dark:bg-indigo-950/60',
-      },
-      {
-        id: 'admissions',
-        title: 'Admissions',
-        metric: `${students.filter((s) => s.status === 'Active').length} active`,
-        icon: UserPlus,
-        accent: 'text-violet-600 bg-violet-50 dark:bg-violet-950/60',
-      },
-      {
-        id: 'scholarships',
-        title: 'Scholarships',
-        metric: `${schCount} awarded`,
-        icon: Award,
-        accent: 'text-amber-600 bg-amber-50 dark:bg-amber-950/60',
-      },
-      {
         id: 'monthly_collection',
-        title: 'Fee Collection',
+        category: 'fee',
+        title: 'Fee Collection Report',
         metric: formatNPR(totalCol, currency),
-        icon: Wallet,
-        accent: 'text-emerald-600 bg-emerald-50 dark:bg-emerald-950/60',
+        icon: FileSpreadsheet,
       },
       {
         id: 'outstanding_fees',
-        title: 'Outstanding Dues',
+        category: 'fee',
+        title: 'Outstanding Report',
         metric: formatNPR(totalDue, currency),
-        icon: AlertCircle,
-        accent: 'text-rose-600 bg-rose-50 dark:bg-rose-950/60',
+        icon: Clock,
+      },
+      {
+        id: 'scholarships',
+        category: 'fee',
+        title: 'Scholarship Report',
+        metric: `${schCount} students`,
+        icon: Gift,
       },
       {
         id: 'payment_history',
-        title: 'Payment Receipts',
+        category: 'fee',
+        title: 'Receipt & Advance Report',
         metric: `${payments.length} receipts`,
         icon: Receipt,
-        accent: 'text-sky-600 bg-sky-50 dark:bg-sky-950/60',
+      },
+      {
+        id: 'students_by_class',
+        category: 'student',
+        title: 'Class-wise Report',
+        metric: `${students.length} students`,
+        icon: Users,
+      },
+      {
+        id: 'admissions',
+        category: 'student',
+        title: 'Admissions Report',
+        metric: `${students.filter((s) => s.status === 'Active').length} active`,
+        icon: UserPlus,
       },
     ];
   }, [students, payments, invoices, currency]);
 
-  // Dynamic KPIs + Chart Data for current report
   const isStudentReport =
     reportType === 'students_by_class' || reportType === 'admissions' || reportType === 'scholarships';
   const isOutstanding = reportType === 'outstanding_fees';
@@ -250,19 +254,18 @@ export function ReportsClient({
         (s) => s.discount_type !== 'None' && s.discount_value > 0
       ).length;
       return [
-        { label: 'Matched Students', value: String(filteredStudents.length), tone: 'text-slate-900 dark:text-white' },
+        { label: 'Matched Students', value: String(filteredStudents.length), tone: 'text-[#0d2a5c] dark:text-white' },
         { label: 'Active Status', value: String(activeCount), tone: 'text-emerald-600' },
         { label: 'With Scholarship', value: String(schCount), tone: 'text-amber-600' },
-        { label: 'Classes Covered', value: String(new Set(filteredStudents.map((s) => s.class_name)).size), tone: 'text-indigo-600' },
+        { label: 'Classes Covered', value: String(new Set(filteredStudents.map((s) => s.class_name)).size), tone: 'text-[#1d4ed8]' },
       ];
     }
     if (isOutstanding) {
-      const totalNet = filteredInvoices.reduce((s, i) => s + i.total_amount, 0);
       const totalDisc = filteredInvoices.reduce((s, i) => s + i.discount_amount, 0);
       const totalPaid = filteredInvoices.reduce((s, i) => s + i.paid_amount, 0);
       const totalBal = filteredInvoices.reduce((s, i) => s + i.balance_amount, 0);
       return [
-        { label: 'Due Invoices', value: String(filteredInvoices.length), tone: 'text-slate-900 dark:text-white' },
+        { label: 'Due Invoices', value: String(filteredInvoices.length), tone: 'text-[#0d2a5c] dark:text-white' },
         { label: 'Discounts Applied', value: formatNPR(totalDisc, currency), tone: 'text-amber-600' },
         { label: 'Partial Paid', value: formatNPR(totalPaid, currency), tone: 'text-emerald-600' },
         { label: 'Total Balance Due', value: formatNPR(totalBal, currency), tone: 'text-rose-600' },
@@ -274,10 +277,10 @@ export function ReportsClient({
       .reduce((s, p) => s + p.amount_paid, 0);
     const digitalAmt = totalAmt - cashAmt;
     return [
-      { label: 'Total Receipts', value: String(filteredPayments.length), tone: 'text-slate-900 dark:text-white' },
+      { label: 'Total Receipts', value: String(filteredPayments.length), tone: 'text-[#0d2a5c] dark:text-white' },
       { label: 'Total Collected', value: formatNPR(totalAmt, currency), tone: 'text-emerald-600' },
-      { label: 'Cash Payments', value: formatNPR(cashAmt, currency), tone: 'text-indigo-600' },
-      { label: 'Digital / Bank / Cheque', value: formatNPR(digitalAmt, currency), tone: 'text-violet-600' },
+      { label: 'Cash Payments', value: formatNPR(cashAmt, currency), tone: 'text-[#1d4ed8]' },
+      { label: 'Digital / Bank / Cheque', value: formatNPR(digitalAmt, currency), tone: 'text-purple-600' },
     ];
   }, [isStudentReport, isOutstanding, filteredStudents, filteredInvoices, filteredPayments, currency]);
 
@@ -349,12 +352,13 @@ export function ReportsClient({
     } else {
       exportToCsv(
         `${reportType}.csv`,
-        ['Receipt', 'Student', 'Date (BS)', 'Method', 'Amount'],
+        ['Receipt', 'Student', 'Date (BS)', 'Method', 'Type', 'Amount'],
         filteredPayments.map((p) => [
           p.receipt_number,
           p.student_name,
           adToBs(p.payment_date).readable,
           p.payment_method,
+          p.payment_type || 'Invoice',
           p.amount_paid,
         ])
       );
@@ -371,14 +375,21 @@ export function ReportsClient({
   ).length;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       {/* Header */}
       <div className="no-print flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-extrabold tracking-tight">Reports &amp; Analytics</h1>
-          <p className="text-sm text-slate-500 dark:text-slate-400">
-            Interactive school, scholarship, and financial reports with visual breakdown &amp; PDF/CSV export
-          </p>
+        <div className="flex items-start gap-3">
+          <div className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#1d4ed8] text-white shadow-sm">
+            <BarChart3 className="h-5 w-5" />
+          </div>
+          <div>
+            <h1 className="text-2xl font-extrabold tracking-tight text-[#0d2a5c] dark:text-white">
+              Reports
+            </h1>
+            <p className="text-sm text-slate-500 dark:text-slate-400">
+              Fee collection, outstanding dues, scholarships, and class-wise student analytics
+            </p>
+          </div>
         </div>
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" onClick={handleExport}>
@@ -390,8 +401,40 @@ export function ReportsClient({
         </div>
       </div>
 
-      {/* 6-Card Visual Report Selector */}
-      <div className="no-print grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+      {/* Category Underline Tabs (Matches Mockup!) */}
+      <div className="no-print flex gap-5 border-b border-[#d9e4f5] dark:border-slate-800">
+        <button
+          type="button"
+          onClick={() => {
+            setCategoryTab('fee');
+            setReportType('monthly_collection');
+          }}
+          className={`border-b-2 pb-2.5 text-sm font-extrabold transition cursor-pointer ${
+            categoryTab === 'fee'
+              ? 'border-[#1d4ed8] text-[#1d4ed8]'
+              : 'border-transparent text-slate-500 hover:text-slate-800'
+          }`}
+        >
+          Fee &amp; Scholarship Reports
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setCategoryTab('student');
+            setReportType('students_by_class');
+          }}
+          className={`border-b-2 pb-2.5 text-sm font-extrabold transition cursor-pointer ${
+            categoryTab === 'student'
+              ? 'border-[#1d4ed8] text-[#1d4ed8]'
+              : 'border-transparent text-slate-500 hover:text-slate-800'
+          }`}
+        >
+          Student &amp; Class Reports
+        </button>
+      </div>
+
+      {/* 2x3 Centered Icon Tile Selector Grid */}
+      <div className="no-print grid grid-cols-2 gap-3.5 sm:grid-cols-3 lg:grid-cols-6">
         {selectorCards.map((card) => {
           const Icon = card.icon;
           const selected = reportType === card.id;
@@ -399,22 +442,27 @@ export function ReportsClient({
             <button
               key={card.id}
               type="button"
-              onClick={() => setReportType(card.id)}
-              className={`flex flex-col justify-between rounded-2xl border p-4 text-left transition cursor-pointer ${
+              onClick={() => {
+                setReportType(card.id);
+                setCategoryTab(card.category);
+              }}
+              className={`group flex flex-col items-center justify-center rounded-2xl border p-4 text-center transition-all cursor-pointer ${
                 selected
-                  ? 'border-indigo-600 bg-indigo-50/70 ring-2 ring-indigo-600/20 dark:border-indigo-500 dark:bg-indigo-950/40'
-                  : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/60 dark:border-slate-800 dark:bg-slate-900 dark:hover:bg-slate-800/50'
+                  ? 'border-[#1d4ed8] bg-[#eff6ff] shadow-sm ring-2 ring-blue-500/15 dark:border-blue-500 dark:bg-blue-950/50'
+                  : 'border-[#dde7f5] bg-white hover:-translate-y-0.5 hover:border-blue-300 hover:shadow-sm dark:border-slate-800 dark:bg-slate-900'
               }`}
             >
-              <div className={`w-fit rounded-xl p-2 ${card.accent}`}>
-                <Icon className="h-4 w-4" />
+              <div
+                className={`mb-2.5 flex h-11 w-11 items-center justify-center rounded-2xl transition ${
+                  selected
+                    ? 'bg-[#1d4ed8] text-white'
+                    : 'bg-[#eff6ff] text-[#1d4ed8] group-hover:bg-blue-100 dark:bg-blue-950 dark:text-blue-300'
+                }`}
+              >
+                <Icon className="h-5 w-5" />
               </div>
-              <div className="mt-3">
-                <p className="text-xs font-bold text-slate-500 dark:text-slate-400">{card.title}</p>
-                <p className="mt-0.5 truncate text-sm font-extrabold text-slate-900 dark:text-white">
-                  {card.metric}
-                </p>
-              </div>
+              <p className="text-xs font-extrabold text-[#0d2a5c] dark:text-white">{card.title}</p>
+              <p className="mt-0.5 truncate text-[11px] font-semibold text-slate-500">{card.metric}</p>
             </button>
           );
         })}
@@ -428,7 +476,7 @@ export function ReportsClient({
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search student, ID, invoice, receipt..."
+              placeholder="Search student, invoice, receipt..."
               className="pl-9"
             />
           </div>
@@ -467,7 +515,7 @@ export function ReportsClient({
 
         <Card className="lg:col-span-7">
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm">{activeCard.title} Breakdown</CardTitle>
+            <CardTitle className="text-sm text-[#0d2a5c] dark:text-white">{activeCard.title} Breakdown</CardTitle>
             <CardDescription>
               {isStudentReport
                 ? 'Filtered student count by class'
@@ -479,14 +527,15 @@ export function ReportsClient({
           <CardContent className="h-44 pt-0">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={chartData}>
-                <CartesianGrid strokeDasharray="3 3" opacity={0.18} />
-                <XAxis dataKey="label" fontSize={11} />
-                <YAxis fontSize={11} allowDecimals={false} />
+                <CartesianGrid strokeDasharray="3 3" vertical={false} opacity={0.18} />
+                <XAxis dataKey="label" fontSize={11} axisLine={false} tickLine={false} />
+                <YAxis fontSize={11} allowDecimals={false} axisLine={false} tickLine={false} />
                 <Tooltip />
                 <Bar
                   dataKey="value"
-                  fill={isOutstanding ? '#e11d48' : isStudentReport ? '#4f46e5' : '#10b981'}
+                  fill={isOutstanding ? '#e11d48' : isStudentReport ? '#1d4ed8' : '#10b981'}
                   radius={[6, 6, 0, 0]}
+                  maxBarSize={36}
                 />
               </BarChart>
             </ResponsiveContainer>
@@ -496,12 +545,15 @@ export function ReportsClient({
 
       {/* Printable Report Table */}
       <Card id="printable-document" className="overflow-hidden p-6">
-        <div className="mb-4 flex flex-wrap items-start justify-between gap-2 border-b-2 border-slate-800 pb-3 dark:border-slate-700">
-          <div>
-            <h2 className="text-lg font-extrabold">{schoolName}</h2>
-            <p className="text-xs font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
-              {activeCard.title} Report
-            </p>
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b-2 border-[#0d2a5c] pb-3 dark:border-slate-700">
+          <div className="flex items-center gap-3">
+            <SchoolCrest size="sm" logoUrl={schoolLogoUrl} />
+            <div>
+              <h2 className="text-lg font-extrabold text-[#0d2a5c] dark:text-white">{schoolName}</h2>
+              <p className="text-xs font-bold uppercase tracking-wider text-[#1d4ed8] dark:text-blue-400">
+                {activeCard.title}
+              </p>
+            </div>
           </div>
           <div className="flex items-center gap-3">
             <div className="text-right text-xs text-slate-500">
@@ -518,7 +570,7 @@ export function ReportsClient({
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead>
-                <tr className="border-b border-slate-200 text-xs font-bold uppercase text-slate-500">
+                <tr className="border-b border-[#e5edf9] bg-[#f6f9ff] text-xs font-bold uppercase text-slate-600 dark:border-slate-800 dark:bg-slate-800/50">
                   {repStudentTable.isVisible('student_code') && <th className={repStudentTable.cellPadClass}>ID</th>}
                   {repStudentTable.isVisible('student') && <th className={repStudentTable.cellPadClass}>Student Name</th>}
                   {repStudentTable.isVisible('class') && <th className={repStudentTable.cellPadClass}>Class</th>}
@@ -536,14 +588,14 @@ export function ReportsClient({
                   </tr>
                 ) : (
                   filteredStudents.map((s) => (
-                    <tr key={s.id}>
+                    <tr key={s.id} className="hover:bg-[#f8fbff] dark:hover:bg-slate-800/30">
                       {repStudentTable.isVisible('student_code') && (
                         <td className={`${repStudentTable.cellPadClass} font-mono text-[11px] text-slate-400`}>
                           {s.student_code}
                         </td>
                       )}
                       {repStudentTable.isVisible('student') && (
-                        <td className={`${repStudentTable.cellPadClass} font-bold`}>{s.full_name}</td>
+                        <td className={`${repStudentTable.cellPadClass} font-bold text-[#0d2a5c] dark:text-white`}>{s.full_name}</td>
                       )}
                       {repStudentTable.isVisible('class') && (
                         <td className={repStudentTable.cellPadClass}>{s.class_name}</td>
@@ -580,7 +632,7 @@ export function ReportsClient({
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead>
-                <tr className="border-b border-slate-200 text-xs font-bold uppercase text-slate-500">
+                <tr className="border-b border-[#e5edf9] bg-[#f6f9ff] text-xs font-bold uppercase text-slate-600 dark:border-slate-800 dark:bg-slate-800/50">
                   {repOutstandingTable.isVisible('invoice_number') && <th className={repOutstandingTable.cellPadClass}>Invoice ID</th>}
                   {repOutstandingTable.isVisible('student') && <th className={repOutstandingTable.cellPadClass}>Student</th>}
                   {repOutstandingTable.isVisible('class') && <th className={repOutstandingTable.cellPadClass}>Class</th>}
@@ -600,14 +652,14 @@ export function ReportsClient({
                   </tr>
                 ) : (
                   filteredInvoices.map((i) => (
-                    <tr key={i.id}>
+                    <tr key={i.id} className="hover:bg-[#f8fbff] dark:hover:bg-slate-800/30">
                       {repOutstandingTable.isVisible('invoice_number') && (
                         <td className={`${repOutstandingTable.cellPadClass} font-mono text-[11px] text-slate-400`}>
                           {i.invoice_number}
                         </td>
                       )}
                       {repOutstandingTable.isVisible('student') && (
-                        <td className={`${repOutstandingTable.cellPadClass} font-bold`}>{i.student_name}</td>
+                        <td className={`${repOutstandingTable.cellPadClass} font-bold text-[#0d2a5c] dark:text-white`}>{i.student_name}</td>
                       )}
                       {repOutstandingTable.isVisible('class') && (
                         <td className={repOutstandingTable.cellPadClass}>{i.class_name}</td>
@@ -670,7 +722,7 @@ export function ReportsClient({
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead>
-                <tr className="border-b border-slate-200 text-xs font-bold uppercase text-slate-500">
+                <tr className="border-b border-[#e5edf9] bg-[#f6f9ff] text-xs font-bold uppercase text-slate-600 dark:border-slate-800 dark:bg-slate-800/50">
                   {repPaymentTable.isVisible('receipt_number') && <th className={repPaymentTable.cellPadClass}>Receipt ID</th>}
                   {repPaymentTable.isVisible('student') && <th className={repPaymentTable.cellPadClass}>Student</th>}
                   {repPaymentTable.isVisible('date') && <th className={repPaymentTable.cellPadClass}>Date (BS)</th>}
@@ -687,12 +739,12 @@ export function ReportsClient({
                   </tr>
                 ) : (
                   filteredPayments.map((p) => (
-                    <tr key={p.id}>
+                    <tr key={p.id} className="hover:bg-[#f8fbff] dark:hover:bg-slate-800/30">
                       {repPaymentTable.isVisible('receipt_number') && (
                         <td className={`${repPaymentTable.cellPadClass} font-mono text-[11px] text-slate-400`}>{p.receipt_number}</td>
                       )}
                       {repPaymentTable.isVisible('student') && (
-                        <td className={`${repPaymentTable.cellPadClass} font-bold`}>{p.student_name}</td>
+                        <td className={`${repPaymentTable.cellPadClass} font-bold text-[#0d2a5c] dark:text-white`}>{p.student_name}</td>
                       )}
                       {repPaymentTable.isVisible('date') && (
                         <td className={repPaymentTable.cellPadClass}>{adToBs(p.payment_date).readable} BS</td>

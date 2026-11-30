@@ -7,7 +7,7 @@ import type { AcademicSession, UserProfile } from '@/types/database';
 export const dynamic = 'force-dynamic';
 
 export default async function ClassesPage() {
-  const { user, schoolName } = await requireRole([
+  const { user, schoolName, schoolLogoUrl } = await requireRole([
     'Administrator',
     'Principal',
     'Coordinator',
@@ -41,7 +41,7 @@ export default async function ClassesPage() {
   });
 
   return (
-    <AppShell user={user!} schoolName={schoolName}>
+    <AppShell user={user!} schoolName={schoolName} schoolLogoUrl={schoolLogoUrl}>
       <ClassesClient
         initialClasses={initialClasses}
         initialSessions={(sesData || []) as AcademicSession[]}

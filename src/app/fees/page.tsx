@@ -15,9 +15,14 @@ export const dynamic = 'force-dynamic';
 export default async function FeesPage({
   searchParams,
 }: {
-  searchParams: Promise<{ tab?: string; studentId?: string }>;
+  searchParams: Promise<{ tab?: string; studentId?: string; action?: string; mode?: string }>;
 }) {
-  const { user, schoolName } = await requireRole(['Administrator', 'Principal', 'Accountant', 'Receptionist']);
+  const { user, schoolName, schoolLogoUrl } = await requireRole([
+    'Administrator',
+    'Principal',
+    'Accountant',
+    'Receptionist',
+  ]);
   const params = await searchParams;
   const supabase = await createClient();
 
@@ -37,7 +42,7 @@ export default async function FeesPage({
       .from('students')
       .select(`
         id, student_code, full_name, status, scholarship_name, discount_type, discount_value,
-        enrollments(class_id, academic_session_id, status, classes(name)),
+        enrollments(class_id, roll_number, academic_session_id, status, classes(name)),
         student_parents(parents(guardian_name, contact_number))
       `)
       .eq('status', 'Active')
@@ -62,6 +67,7 @@ export default async function FeesPage({
     const enrList = Array.isArray(s.enrollments)
       ? (s.enrollments as unknown as Array<{
           class_id: string;
+          roll_number?: number | null;
           academic_session_id?: string;
           status?: string;
           classes?: { name?: string } | null;
@@ -83,6 +89,7 @@ export default async function FeesPage({
       full_name: s.full_name,
       class_id: enr?.class_id || null,
       class_name: enr?.classes?.name || 'Unassigned',
+      roll_number: enr?.roll_number ?? null,
       guardian_name: parent?.guardian_name || '-',
       contact_number: parent?.contact_number || '-',
       scholarship_name: s.scholarship_name || null,
@@ -176,13 +183,16 @@ export default async function FeesPage({
     };
   });
 
-  const validTabs = ['ledger', 'invoices', 'payments', 'structures'] as const;
-  const initialTab = validTabs.includes(params.tab as (typeof validTabs)[number])
-    ? (params.tab as (typeof validTabs)[number])
-    : 'ledger';
+  const validTabs = ['ledger', 'generate', 'invoices', 'payments', 'structures'] as const;
+  const resolvedTab =
+    params.action === 'generate'
+      ? 'generate'
+      : validTabs.includes(params.tab as (typeof validTabs)[number])
+        ? (params.tab as (typeof validTabs)[number])
+        : 'ledger';
 
   return (
-    <AppShell user={user!} schoolName={schoolName}>
+    <AppShell user={user!} schoolName={schoolName} schoolLogoUrl={schoolLogoUrl}>
       <FeesClient
         classes={(classesData || []) as SchoolClass[]}
         currentSession={(sessionData as AcademicSession) || null}
@@ -193,8 +203,10 @@ export default async function FeesPage({
         settings={(settingsData as SchoolSettings) || null}
         userId={user!.id}
         userRole={user!.role}
-        initialTab={initialTab}
+        initialTab={resolvedTab}
         initialStudentId={params.studentId || ''}
+        initialGenMode={params.mode === 'single' ? 'single' : 'bulk'}
+        initialAction={params.action || ''}
       />
     </AppShell>
   );

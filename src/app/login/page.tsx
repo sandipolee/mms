@@ -2,11 +2,12 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { GraduationCap, Lock, Mail, AlertCircle } from 'lucide-react';
+import { Lock, Mail, AlertCircle } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { SchoolCrest } from '@/components/ui/school-crest';
 
 export default function LoginPage() {
   const router = useRouter();
@@ -41,16 +42,23 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-slate-50 p-4 dark:bg-slate-950">
-      <Card className="w-full max-w-md">
-        <CardHeader className="items-center text-center">
-          <div className="mb-2 flex h-12 w-12 items-center justify-center rounded-2xl bg-indigo-600 text-white shadow-sm">
-            <GraduationCap className="h-7 w-7" />
-          </div>
-          <CardTitle className="text-xl font-extrabold">Montessori School Management</CardTitle>
-          <CardDescription>Sign in with your school staff account (Admin, Principal, Accountant, Receptionist, Coordinator, Teacher, or Staff)</CardDescription>
-        </CardHeader>
-        <CardContent>
+    <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-[#0d2a5c] via-[#153d82] to-[#1e4ea1] p-4">
+      <Card className="w-full max-w-md overflow-hidden border-white/20 shadow-2xl">
+        <div className="bg-gradient-to-b from-[#eff6ff] to-white pt-8 pb-2 dark:from-slate-900 dark:to-slate-900">
+          <CardHeader className="items-center pt-0 text-center">
+            <SchoolCrest size="lg" />
+            <CardTitle className="mt-3 text-xl font-extrabold text-[#0d2a5c] dark:text-white">
+              Bal Batika Montessori School
+            </CardTitle>
+            <p className="text-xs font-semibold tracking-wide text-[#1d4ed8] dark:text-blue-400">
+              Learn • Grow • Excel
+            </p>
+            <CardDescription className="mt-1">
+              Sign in with your school staff account to manage students, billing, and reports
+            </CardDescription>
+          </CardHeader>
+        </div>
+        <CardContent className="pt-4">
           {missingEnv && (
             <div className="mb-4 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-300">
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />

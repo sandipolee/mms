@@ -7,7 +7,7 @@ import type { AcademicSession, DiscountType, SchoolClass } from '@/types/databas
 export const dynamic = 'force-dynamic';
 
 export default async function ReportsPage() {
-  const { user, schoolName, currency } = await requireRole();
+  const { user, schoolName, schoolLogoUrl, currency } = await requireRole();
   const supabase = await createClient();
 
   const [
@@ -74,12 +74,13 @@ export default async function ReportsPage() {
   }));
 
   return (
-    <AppShell user={user!} schoolName={schoolName}>
+    <AppShell user={user!} schoolName={schoolName} schoolLogoUrl={schoolLogoUrl}>
       <ReportsClient
         classes={(classesData || []) as SchoolClass[]}
         sessions={(sessionsData || []) as AcademicSession[]}
         currency={currency}
         schoolName={schoolName}
+        schoolLogoUrl={schoolLogoUrl}
         students={students}
         invoices={invoices}
         payments={payments}

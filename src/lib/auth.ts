@@ -5,6 +5,7 @@ import type { UserProfile, UserRole } from '@/types/database';
 export async function getAuthContext(): Promise<{
   user: UserProfile | null;
   schoolName: string;
+  schoolLogoUrl: string | null;
   currency: string;
 }> {
   const supabase = await createClient();
@@ -13,12 +14,12 @@ export async function getAuthContext(): Promise<{
   } = await supabase.auth.getUser();
 
   if (!authUser) {
-    return { user: null, schoolName: 'Montessori School', currency: 'Rs.' };
+    return { user: null, schoolName: 'Bal Batika Montessori School', schoolLogoUrl: null, currency: 'Rs.' };
   }
 
   const [{ data: profile }, { data: settings }] = await Promise.all([
     supabase.from('users').select('*').eq('id', authUser.id).single(),
-    supabase.from('school_settings').select('school_name, currency_symbol').limit(1).maybeSingle(),
+    supabase.from('school_settings').select('school_name, school_logo_url, currency_symbol').limit(1).maybeSingle(),
   ]);
 
   return {
@@ -32,7 +33,8 @@ export async function getAuthContext(): Promise<{
       created_at: '',
       updated_at: '',
     },
-    schoolName: settings?.school_name || 'Montessori School',
+    schoolName: settings?.school_name || 'Bal Batika Montessori School',
+    schoolLogoUrl: settings?.school_logo_url || null,
     currency: settings?.currency_symbol || 'Rs.',
   };
 }

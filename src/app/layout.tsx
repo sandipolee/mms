@@ -10,14 +10,14 @@ const plusJakarta = Plus_Jakarta_Sans({
 });
 
 export const metadata: Metadata = {
-  title: 'MMS — Montessori School Management System',
-  description: 'Complete Montessori School Management System with Bikram Sambat & Supabase',
+  title: 'Bal Batika Montessori School — MMS',
+  description: 'Bal Batika Montessori School Management System with Bikram Sambat & Supabase',
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" suppressHydrationWarning>
-      <body className={`${plusJakarta.className} bg-slate-50 text-slate-900 antialiased dark:bg-slate-950 dark:text-slate-100`}>
+      <body className={`${plusJakarta.className} bg-[#eef3fb] text-slate-900 antialiased dark:bg-slate-950 dark:text-slate-100`}>
         <ThemeProvider>
           {children}
           <Toaster richColors position="bottom-right" />
