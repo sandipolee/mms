@@ -393,7 +393,7 @@ export async function downloadStudentExcelTemplate() {
       { type: String, value: 'Percentage' },
       { type: Number, value: 25 },
       { type: String, value: '' },
-      { type: String, value: '25% tuition scholarship' },
+      { type: String, value: '25% Monthly Fee scholarship' },
     ],
     [
       { type: String, value: 'Ananya Adhikari' },

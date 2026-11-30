@@ -10,11 +10,6 @@ interface SettlementBarProps {
   advanceCreditHeld?: number;
 }
 
-/**
- * Signature visual component for Himalayan Lokta & Indigo Stamp:
- * Proportional breakdown strip showing how Gross Charges resolve across
- * Scholarship/Discount, Paid Cash, Advance Applied, and Remaining Due.
- */
 export function SettlementBar({
   gross,
   discount,
@@ -30,67 +25,67 @@ export function SettlementBar({
   const pctDue = Math.max(0, 100 - pctPaid - pctAdvance - pctDiscount);
 
   return (
-    <div className="rounded-lg border border-[#ddd4c2] bg-[#fbf8f1] p-3.5 dark:border-[#2a3a59] dark:bg-[#101a2e]">
+    <div className="rounded-[10px] border border-[var(--border)] bg-[var(--surface-muted)] p-3.5">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs">
-        <span className="font-semibold text-[#18294a] dark:text-[#f4efe4]">
-          Settlement Breakdown {gross > 0 ? `(${formatNPR(gross)} Gross)` : ''}
+        <span className="font-semibold text-[var(--text-primary)]">
+          Fee Breakdown {gross > 0 ? `(${formatNPR(gross)} Gross)` : ''}
         </span>
         {advanceCreditHeld > 0 && (
-          <span className="rounded border border-[#b2deda] bg-[#e1f3f1] px-2 py-0.5 text-[11px] font-semibold text-[#0d5d56] dark:border-[#1c5e58] dark:bg-[#103835] dark:text-[#5eead4]">
-            Available Advance Credit: {formatNPR(advanceCreditHeld)}
+          <span className="rounded-full border border-teal-200 bg-teal-50 px-2.5 py-0.5 text-[11px] font-semibold text-teal-700 dark:border-teal-900/60 dark:bg-teal-950/50 dark:text-teal-300">
+            Available Advance: {formatNPR(advanceCreditHeld)}
           </span>
         )}
       </div>
 
-      <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-[#e6decb] dark:bg-[#223250]">
+      <div className="flex h-2 w-full overflow-hidden rounded-full bg-[#E5E7EB] dark:bg-[#414141]">
         {pctPaid > 0 && (
           <div
             style={{ width: `${pctPaid}%` }}
-            className="h-full bg-[#1f7a5c] transition-all"
-            title={`Paid Cash/Bank: ${formatNPR(paidCash)}`}
+            className="h-full bg-[#22C55E] transition-all"
+            title={`Paid: ${formatNPR(paidCash)}`}
           />
         )}
         {pctAdvance > 0 && (
           <div
             style={{ width: `${pctAdvance}%` }}
-            className="h-full bg-[#0f766e] transition-all"
+            className="h-full bg-teal-600 transition-all"
             title={`Advance Applied: ${formatNPR(advanceApplied)}`}
           />
         )}
         {pctDiscount > 0 && (
           <div
             style={{ width: `${pctDiscount}%` }}
-            className="h-full bg-[#c99a3b] transition-all"
+            className="h-full bg-[#F59E0B] transition-all"
             title={`Scholarship / Discount: ${formatNPR(discount)}`}
           />
         )}
         {pctDue > 0 && (
           <div
             style={{ width: `${pctDue}%` }}
-            className="h-full bg-[#b84a32] transition-all"
+            className="h-full bg-[#EF4444] transition-all"
             title={`Remaining Due: ${formatNPR(balanceDue)}`}
           />
         )}
       </div>
 
-      <div className="mt-2.5 flex flex-wrap items-center gap-x-5 gap-y-1 text-[11px] font-medium tabular-nums text-[#4e5a70] dark:text-[#a8b3c7]">
+      <div className="mt-2.5 flex flex-wrap items-center gap-x-5 gap-y-1 text-[11px] font-medium tabular-nums text-[var(--text-secondary)]">
         <span className="inline-flex items-center gap-1.5">
-          <span className="h-2 w-2 rounded-full bg-[#1f7a5c]" />
-          Paid: <strong className="text-[#1f7a5c] dark:text-[#6ee7b7]">{formatNPR(paidCash)}</strong>
+          <span className="h-2 w-2 rounded-full bg-[#22C55E]" />
+          Paid: <strong className="text-emerald-600 dark:text-[#4ADE80]">{formatNPR(paidCash)}</strong>
         </span>
         {advanceApplied > 0 && (
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2 w-2 rounded-full bg-[#0f766e]" />
-            Advance Applied: <strong className="text-[#0f766e] dark:text-[#5eead4]">{formatNPR(advanceApplied)}</strong>
+            <span className="h-2 w-2 rounded-full bg-teal-600" />
+            Advance Applied: <strong className="text-teal-600 dark:text-teal-300">{formatNPR(advanceApplied)}</strong>
           </span>
         )}
         <span className="inline-flex items-center gap-1.5">
-          <span className="h-2 w-2 rounded-full bg-[#c99a3b]" />
-          Discount: <strong className="text-[#8a4f06] dark:text-[#fcd34d]">{formatNPR(discount)}</strong>
+          <span className="h-2 w-2 rounded-full bg-[#F59E0B]" />
+          Discount: <strong className="text-amber-700 dark:text-[#FBBF24]">{formatNPR(discount)}</strong>
         </span>
         <span className="inline-flex items-center gap-1.5">
-          <span className="h-2 w-2 rounded-full bg-[#b84a32]" />
-          Due: <strong className="text-[#b84a32] dark:text-[#fca5a5]">{formatNPR(balanceDue)}</strong>
+          <span className="h-2 w-2 rounded-full bg-[#EF4444]" />
+          Due: <strong className="text-red-600 dark:text-[#F87171]">{formatNPR(balanceDue)}</strong>
         </span>
       </div>
     </div>

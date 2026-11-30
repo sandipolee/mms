@@ -232,10 +232,10 @@ export function StudentExcelImportDialog({
             onDragLeave={() => setDragging(false)}
             onDrop={handleDrop}
             onClick={() => fileInputRef.current?.click()}
-            className={`flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed p-7 text-center transition md:col-span-7 ${
+            className={`flex cursor-pointer flex-col items-center justify-center rounded-[12px] border-2 border-dashed p-7 text-center transition md:col-span-7 ${
               dragging
-                ? 'border-[#b84a32] bg-[#fae6e1]/60 dark:bg-[#3b1812]/50'
-                : 'border-[#c5b9a2] bg-[#fbf8f1] hover:border-[#b84a32] hover:bg-[#fae6e1]/30 dark:border-[#3a4e73] dark:bg-[#101a2e]'
+                ? 'border-[#2459C5] bg-blue-50/70 dark:border-[#4F8CFF] dark:bg-blue-950/30'
+                : 'border-[var(--border-strong)] bg-[var(--surface-muted)] hover:border-[#2459C5] hover:bg-blue-50/30 dark:hover:border-[#4F8CFF]'
             }`}
           >
             <input
@@ -245,24 +245,24 @@ export function StudentExcelImportDialog({
               onChange={handleFileChange}
               className="hidden"
             />
-            <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-[#efe9db] text-[#18294a] dark:bg-[#1c2a45] dark:text-[#f4efe4]">
-              {parsing ? <Loader2 className="h-6 w-6 animate-spin text-[#b84a32]" /> : <UploadCloud className="h-6 w-6" />}
+            <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-[12px] bg-blue-50 text-[#2459C5] dark:bg-blue-950/60 dark:text-[#60A5FA]">
+              {parsing ? <Loader2 className="h-6 w-6 animate-spin" /> : <UploadCloud className="h-6 w-6" />}
             </div>
-            <p className="text-sm font-bold text-[#18294a] dark:text-[#f4efe4]">
+            <p className="text-sm font-semibold text-[var(--text-primary)]">
               Drag &amp; drop your Excel file here
             </p>
-            <p className="mt-0.5 text-xs text-[#4e5a70] dark:text-[#a8b3c7]">
-              or <span className="font-bold text-[#b84a32] underline">click to browse</span>
+            <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
+              or <span className="font-semibold text-[#2459C5] underline dark:text-[#4F8CFF]">click to browse</span>
             </p>
-            <p className="mt-2 text-[11px] text-[#68738a] dark:text-[#a8b3c7]">
+            <p className="mt-2 text-[11px] text-[var(--text-muted)]">
               {fileName ? `Selected: ${fileName}` : 'Supported: .xlsx, .csv'}
             </p>
           </div>
 
-          <div className="flex flex-col justify-between rounded-2xl border border-[#ddd4c2] bg-[#fbf8f1] p-4 dark:border-[#2a3a59] dark:bg-[#101a2e] md:col-span-5">
+          <div className="flex flex-col justify-between rounded-[12px] border border-[var(--border)] bg-[var(--surface-muted)] p-4 md:col-span-5">
             <div className="space-y-3">
               <div>
-                <label className="mb-1 block text-xs font-bold text-[#18294a] dark:text-[#f4efe4]">
+                <label className="mb-1 block text-xs font-semibold text-[var(--text-primary)]">
                   Academic Session
                 </label>
                 <Select value={sessionId} onChange={(e) => setSessionId(e.target.value)} className="h-9 text-xs">
@@ -273,7 +273,7 @@ export function StudentExcelImportDialog({
                   ))}
                 </Select>
               </div>
-              <p className="text-[11px] leading-relaxed text-[#4e5a70] dark:text-[#a8b3c7]">
+              <p className="text-[11px] leading-relaxed text-[var(--text-secondary)]">
                 Supports Bikram Sambat dates (e.g. <code>2080-01-15</code>) and class codes (<code>PG</code>, <code>NUR</code>, <code>LKG</code>, <code>UKG</code>, <code>G1</code>).
               </p>
             </div>
@@ -296,16 +296,16 @@ export function StudentExcelImportDialog({
           <div className="space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <div className="flex items-center gap-2">
-                <FileSpreadsheet className="h-4 w-4 text-[#1f7a5c]" />
-                <span className="font-bold text-[#18294a] dark:text-[#f4efe4]">{rows.length} rows detected</span>
+                <FileSpreadsheet className="h-4 w-4 text-[#22C55E]" />
+                <span className="font-semibold text-[var(--text-primary)]">{rows.length} rows detected</span>
                 <Badge variant="success">{validRows.length} Ready</Badge>
                 {invalidRows.length > 0 && <Badge variant="danger">{invalidRows.length} Invalid</Badge>}
               </div>
             </div>
 
-            <div className="max-h-56 overflow-auto rounded-xl border border-[#ddd4c2] dark:border-[#2a3a59]">
+            <div className="max-h-56 overflow-auto rounded-[10px] border border-[var(--border)]">
               <table className="w-full text-left text-xs">
-                <thead className="sticky top-0 bg-[#efe9db] font-bold uppercase text-[#18294a] dark:bg-[#1c2a45] dark:text-[#e6dfd1]">
+                <thead className="sticky top-0 bg-[var(--surface-muted)] font-semibold uppercase text-[var(--text-secondary)]">
                   <tr>
                     <th className="px-3 py-2">#</th>
                     <th className="px-3 py-2">Status</th>
@@ -314,10 +314,10 @@ export function StudentExcelImportDialog({
                     <th className="px-3 py-2">Guardian &amp; Phone</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#ddd4c2] dark:divide-[#2a3a59]">
+                <tbody className="divide-y divide-[var(--border)]">
                   {rows.map((r) => (
                     <tr key={r.rowNumber}>
-                      <td className="px-3 py-2 text-[#4e5a70] dark:text-[#a8b3c7]">{r.rowNumber}</td>
+                      <td className="px-3 py-2 text-[var(--text-secondary)]">{r.rowNumber}</td>
                       <td className="px-3 py-2">
                         {r.valid ? (
                           <span className="inline-flex items-center gap-1 font-bold text-emerald-600">
@@ -343,10 +343,10 @@ export function StudentExcelImportDialog({
         )}
 
         {/* Footer */}
-        <div className="flex items-center justify-between border-t border-[#ddd4c2] pt-4 dark:border-[#2a3a59]">
-          <div className="text-xs text-[#4e5a70] dark:text-[#a8b3c7]">
+        <div className="flex items-center justify-between border-t border-[var(--border)] pt-4">
+          <div className="text-xs text-[var(--text-secondary)]">
             {importing && (
-              <span className="inline-flex items-center gap-1.5 font-semibold text-[#b84a32]">
+              <span className="inline-flex items-center gap-1.5 font-semibold text-[#2459C5] dark:text-[#4F8CFF]">
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 Importing {progress.current} / {progress.total}...
               </span>

@@ -186,14 +186,14 @@ export function ClassesClient({
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-start gap-3">
-          <div className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#18294a] text-[#fffdf8] dark:bg-[#233963]">
+          <div className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] bg-[#123778] text-white dark:bg-[#4F8CFF] dark:text-[#0F172A]">
             <Users className="h-5 w-5" />
           </div>
           <div>
-            <h1 className="font-display text-2xl font-semibold tracking-tight text-[#18294a] dark:text-[#f4efe4]">
+            <h1 className="text-2xl font-bold tracking-tight text-[var(--text-primary)]">
               Classes &amp; Academic Sessions
             </h1>
-            <p className="text-sm text-[#4e5a70] dark:text-[#a8b3c7]">
+            <p className="text-sm text-[var(--text-secondary)]">
               Manage Montessori grades (PG, Nursery, LKG, UKG, Grade One), teachers, and capacities
             </p>
           </div>
@@ -201,7 +201,7 @@ export function ClassesClient({
         {isAdmin && (
           <div className="flex gap-2">
             <Button variant="outline" onClick={() => setSessionModal(true)}>
-              <Calendar className="h-4 w-4 text-[#b84a32]" />
+              <Calendar className="h-4 w-4 text-[#2459C5] dark:text-[#4F8CFF]" />
               New Session
             </Button>
             <Button onClick={openNewClass}>
@@ -221,26 +221,26 @@ export function ClassesClient({
               <CardHeader className="flex-row items-start justify-between space-y-0 pb-3">
                 <div>
                   <Badge>{c.short_code}</Badge>
-                  <CardTitle className="mt-2 text-lg text-[#18294a] dark:text-[#f4efe4]">{c.name}</CardTitle>
-                  <p className="mt-0.5 text-xs text-[#4e5a70] dark:text-[#a8b3c7]">
+                  <CardTitle className="mt-2 text-lg text-[var(--text-primary)]">{c.name}</CardTitle>
+                  <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
                     Teacher: {c.class_teacher?.full_name || 'Unassigned'}
                   </p>
                 </div>
                 {isAdmin && (
                   <Button variant="ghost" size="icon" onClick={() => openEditClass(c)}>
-                    <Edit2 className="h-4 w-4 text-[#18294a] dark:text-[#e6dfd1]" />
+                    <Edit2 className="h-4 w-4 text-[#2459C5] dark:text-[#4F8CFF]" />
                   </Button>
                 )}
               </CardHeader>
               <CardContent className="space-y-3">
                 <div className="flex items-baseline justify-between text-sm">
-                  <span className="font-semibold text-[#18294a] dark:text-[#f4efe4]">
-                    {c.enrolled_count} <span className="font-normal text-[#4e5a70] dark:text-[#a8b3c7]">/ {c.capacity} seats</span>
+                  <span className="font-semibold text-[var(--text-primary)]">
+                    {c.enrolled_count} <span className="font-normal text-[var(--text-secondary)]">/ {c.capacity} seats</span>
                   </span>
-                  <span className="text-xs font-semibold tabular-nums text-[#b84a32]">{pct}% full</span>
+                  <span className="text-xs font-semibold tabular-nums text-[#2459C5] dark:text-[#4F8CFF]">{pct}% full</span>
                 </div>
-                <div className="h-2 w-full overflow-hidden rounded-full bg-[#e6decb] dark:bg-[#223250]">
-                  <div className="h-full rounded-full bg-[#18294a] dark:bg-[#c8563d]" style={{ width: `${pct}%` }} />
+                <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--surface-muted)]">
+                  <div className="h-full rounded-full bg-[#2459C5] dark:bg-[#4F8CFF]" style={{ width: `${pct}%` }} />
                 </div>
                 <Button variant="soft" size="sm" className="w-full" onClick={() => setRosterClass(c)}>
                   <Users className="h-4 w-4" />
@@ -263,7 +263,7 @@ export function ClassesClient({
               <div key={s.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
                 <div>
                   <p className="font-bold">{s.name}</p>
-                  <p className="text-xs text-[#4e5a70] dark:text-[#a8b3c7]">
+                  <p className="text-xs text-[var(--text-secondary)]">
                     {adToBs(s.start_date).readable} BS — {adToBs(s.end_date).readable} BS
                   </p>
                 </div>
@@ -342,13 +342,13 @@ export function ClassesClient({
         {rosterClass && (
           <div className="divide-y divide-slate-100 dark:divide-slate-800">
             {rosterClass.students.length === 0 ? (
-              <p className="py-6 text-center text-sm text-[#4e5a70] dark:text-[#a8b3c7]">No students enrolled in this class.</p>
+              <p className="py-6 text-center text-sm text-[var(--text-secondary)]">No students enrolled in this class.</p>
             ) : (
               rosterClass.students.map((st) => (
                 <div key={st.id} className="flex items-center justify-between py-2.5 text-sm">
                   <div>
-                    <p className="font-semibold text-[#18294a] dark:text-[#f4efe4]">{st.full_name}</p>
-                    <p className="font-mono text-[11px] text-[#4e5a70] dark:text-[#a8b3c7]">{st.student_code}</p>
+                    <p className="font-semibold text-[var(--text-primary)]">{st.full_name}</p>
+                    <p className="font-mono text-[11px] text-[var(--text-secondary)]">{st.student_code}</p>
                   </div>
                   <Badge variant="secondary">Roll #{st.roll_number || '-'}</Badge>
                 </div>

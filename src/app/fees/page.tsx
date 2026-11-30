@@ -4,8 +4,11 @@ import { AppShell } from '@/components/layout/app-shell';
 import { FeesClient, type BillingStudent } from '@/components/fees/fees-client';
 import type {
   AcademicSession,
+  ClassFeeRate,
   DiscountType,
+  FeeCategory,
   FeeStructure,
+  InvoiceLineItem,
   SchoolClass,
   SchoolSettings,
 } from '@/types/database';
@@ -28,16 +31,20 @@ export default async function FeesPage({
 
   const [
     { data: classesData },
-    { data: sessionData },
+    { data: sessionsData },
     { data: structData },
+    { data: categoriesData },
+    { data: ratesData },
     { data: studentsData },
     { data: invData },
     { data: payData },
     { data: settingsData },
   ] = await Promise.all([
     supabase.from('classes').select('*').order('sort_order'),
-    supabase.from('academic_sessions').select('*').eq('is_current', true).maybeSingle(),
+    supabase.from('academic_sessions').select('*').order('start_date', { ascending: false }),
     supabase.from('fee_structures').select('*'),
+    supabase.from('fee_categories').select('*').order('sort_order').order('name'),
+    supabase.from('class_fee_rates').select('*'),
     supabase
       .from('students')
       .select(`
@@ -53,12 +60,16 @@ export default async function FeesPage({
       .order('created_at', { ascending: false }),
     supabase
       .from('fee_payments')
-      .select('*, students(student_code, full_name), fee_invoices(invoice_number, invoice_title, billing_month_bs, billing_year_bs, total_amount, discount_amount, scholarship_label, tuition_amount, admission_amount, exam_amount, other_amount, custom_charge_label, custom_charge_amount, advance_applied, balance_amount)')
+      .select(
+        '*, students(student_code, full_name), fee_invoices(invoice_number, invoice_title, billing_month_bs, billing_year_bs, total_amount, discount_amount, scholarship_label, tuition_amount, admission_amount, exam_amount, other_amount, custom_charge_label, custom_charge_amount, line_items, advance_applied, balance_amount)'
+      )
       .order('created_at', { ascending: false }),
     supabase.from('school_settings').select('*').limit(1).maybeSingle(),
   ]);
 
-  const currentSessionId = (sessionData as AcademicSession | null)?.id || null;
+  const sessionList = (sessionsData || []) as AcademicSession[];
+  const currentSession = sessionList.find((s) => s.is_current) || sessionList[0] || null;
+  const currentSessionId = currentSession?.id || null;
   const sessionStructures = (structData || []).filter((s) =>
     currentSessionId ? s.academic_session_id === currentSessionId : true
   );
@@ -110,6 +121,7 @@ export default async function FeesPage({
       student_code: st?.student_code || '',
       class_id: i.class_id,
       class_name: cl?.name || '',
+      academic_session_id: i.academic_session_id,
       billing_month_bs: i.billing_month_bs,
       billing_year_bs: i.billing_year_bs,
       due_date: i.due_date,
@@ -120,6 +132,7 @@ export default async function FeesPage({
       other_amount: Number(i.other_amount),
       custom_charge_label: i.custom_charge_label || null,
       custom_charge_amount: Number(i.custom_charge_amount || 0),
+      line_items: Array.isArray(i.line_items) ? (i.line_items as InvoiceLineItem[]) : [],
       advance_applied: Number(i.advance_applied || 0),
       discount_amount: Number(i.discount_amount),
       scholarship_label: i.scholarship_label || null,
@@ -147,6 +160,7 @@ export default async function FeesPage({
       other_amount?: number;
       custom_charge_label?: string | null;
       custom_charge_amount?: number;
+      line_items?: InvoiceLineItem[];
       advance_applied?: number;
       balance_amount?: number;
     } | null;
@@ -166,6 +180,7 @@ export default async function FeesPage({
       other_amount: Number(inv?.other_amount || 0),
       custom_charge_label: inv?.custom_charge_label || null,
       custom_charge_amount: Number(inv?.custom_charge_amount || 0),
+      line_items: Array.isArray(inv?.line_items) ? inv!.line_items : [],
       invoice_advance_applied: Number(inv?.advance_applied || 0),
       discount_amount: Number(inv?.discount_amount || 0),
       scholarship_label: inv?.scholarship_label || null,
@@ -195,8 +210,11 @@ export default async function FeesPage({
     <AppShell user={user!} schoolName={schoolName} schoolLogoUrl={schoolLogoUrl}>
       <FeesClient
         classes={(classesData || []) as SchoolClass[]}
-        currentSession={(sessionData as AcademicSession) || null}
+        sessions={sessionList}
+        currentSession={currentSession}
         initialStructures={sessionStructures as FeeStructure[]}
+        initialCategories={(categoriesData || []) as FeeCategory[]}
+        initialRates={(ratesData || []) as ClassFeeRate[]}
         students={students}
         initialInvoices={initialInvoices}
         initialPayments={initialPayments}

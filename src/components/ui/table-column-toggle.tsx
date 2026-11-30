@@ -134,21 +134,21 @@ export function TableColumnToggle({
         className="gap-1.5"
         title="Customize table columns and row density"
       >
-        <SlidersHorizontal className="h-3.5 w-3.5 text-[#b84a32]" />
+        <SlidersHorizontal className="h-3.5 w-3.5 text-[#2459C5] dark:text-[#4F8CFF]" />
         Columns ({visibleKeys.length}/{columns.length})
       </Button>
 
       {open && (
-        <div className="absolute right-0 z-40 mt-1.5 w-64 rounded-xl border border-[#c5b9a2] bg-[#fffdf8] p-3 shadow-lg dark:border-[#2a3a59] dark:bg-[#152036]">
-          <div className="mb-2 flex items-center justify-between border-b border-[#ddd4c2] pb-2 dark:border-[#2a3a59]">
-            <span className="flex items-center gap-1.5 text-xs font-semibold text-[#18294a] dark:text-[#f4efe4]">
-              <Eye className="h-3.5 w-3.5 text-[#b84a32]" />
+        <div className="absolute right-0 z-40 mt-1.5 w-64 rounded-[12px] border border-[var(--border)] bg-[var(--surface-raised)] p-3 shadow-[var(--shadow-lg)]">
+          <div className="mb-2 flex items-center justify-between border-b border-[var(--border)] pb-2">
+            <span className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
+              <Eye className="h-3.5 w-3.5 text-[#2459C5] dark:text-[#4F8CFF]" />
               Visible Columns
             </span>
             <button
               type="button"
               onClick={handleReset}
-              className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#b84a32] hover:underline"
+              className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#2459C5] hover:underline dark:text-[#4F8CFF] cursor-pointer"
             >
               <RotateCcw className="h-3 w-3" /> Reset
             </button>
@@ -159,27 +159,27 @@ export function TableColumnToggle({
               return (
                 <label
                   key={col.key}
-                  className="flex cursor-pointer items-center justify-between rounded-md px-2 py-1.5 text-xs hover:bg-[#efe9db] dark:hover:bg-[#1c2a45]"
+                  className="flex cursor-pointer items-center justify-between rounded-md px-2 py-1.5 text-xs hover:bg-[var(--surface-hover)]"
                 >
-                  <span className="font-medium text-[#1f2a3e] dark:text-[#e6dfd1]">{col.label}</span>
+                  <span className="font-medium text-[var(--text-primary)]">{col.label}</span>
                   <input
                     type="checkbox"
                     checked={checked}
                     onChange={() => handleToggle(col.key)}
-                    className="h-3.5 w-3.5 rounded border-[#c5b9a2] accent-[#b84a32]"
+                    className="h-3.5 w-3.5 rounded border-[var(--border-strong)] accent-[#2459C5] dark:accent-[#4F8CFF]"
                   />
                 </label>
               );
             })}
           </div>
-          <div className="mt-2.5 border-t border-[#ddd4c2] pt-2.5 dark:border-[#2a3a59]">
-            <label className="flex cursor-pointer items-center justify-between rounded-md px-2 py-1 text-xs hover:bg-[#efe9db] dark:hover:bg-[#1c2a45]">
-              <span className="font-semibold text-[#18294a] dark:text-[#f4efe4]">Compact row density</span>
+          <div className="mt-2.5 border-t border-[var(--border)] pt-2.5">
+            <label className="flex cursor-pointer items-center justify-between rounded-md px-2 py-1 text-xs hover:bg-[var(--surface-hover)]">
+              <span className="font-semibold text-[var(--text-primary)]">Compact row density</span>
               <input
                 type="checkbox"
                 checked={compact}
                 onChange={handleToggleCompact}
-                className="h-3.5 w-3.5 rounded border-[#c5b9a2] accent-[#18294a]"
+                className="h-3.5 w-3.5 rounded border-[var(--border-strong)] accent-[#2459C5] dark:accent-[#4F8CFF]"
               />
             </label>
           </div>

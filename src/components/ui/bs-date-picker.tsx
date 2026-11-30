@@ -74,7 +74,7 @@ export function BSDatePicker({
           ))}
         </Select>
       </div>
-      <p className="text-[11px] font-medium text-[#4e5a70] dark:text-[#a8b3c7]">
+      <p className="text-[11px] font-medium text-[var(--text-secondary)]">
         BS: {bs.readable} • AD: {value}
       </p>
     </div>

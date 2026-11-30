@@ -3,10 +3,11 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { toast } from 'sonner';
-import { Save, Shield, Info, Settings, ArrowRight } from 'lucide-react';
+import { Save, Shield, Info, Settings, ArrowRight, Sun, Moon, Monitor } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { schoolSettingsSchema } from '@/lib/validations';
 import { adToBs } from '@/lib/nepali-date';
+import { useTheme, type Theme } from '@/components/layout/theme-provider';
 import { Button } from '@/components/ui/button';
 import { Input, Select } from '@/components/ui/input';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -33,6 +34,7 @@ export function SettingsClient({
   initialStaff: UserProfile[];
 }) {
   const supabase = createClient();
+  const { theme, setTheme } = useTheme();
   const [activeTab, setActiveTab] = useState<'general' | 'fees' | 'academic' | 'users'>('general');
   const [form, setForm] = useState({
     school_name: initialSettings?.school_name || 'Bal Batika Montessori School',
@@ -100,21 +102,21 @@ export function SettingsClient({
     <div className="space-y-5">
       {/* Header */}
       <div className="flex items-start gap-3">
-        <div className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#18294a] text-[#fffdf8] dark:bg-[#233963]">
+        <div className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] bg-[#123778] text-white dark:bg-[#4F8CFF] dark:text-[#0F172A]">
           <Settings className="h-5 w-5" />
         </div>
         <div>
-          <h1 className="font-display text-2xl font-semibold tracking-tight text-[#18294a] dark:text-[#f4efe4]">
+          <h1 className="text-2xl font-bold tracking-tight text-[var(--text-primary)]">
             Settings
           </h1>
-          <p className="text-sm text-[#4e5a70] dark:text-[#a8b3c7]">
+          <p className="text-sm text-[var(--text-secondary)]">
             Configure school identity, fee &amp; receipt defaults, academic year, and staff role access
           </p>
         </div>
       </div>
 
       {/* 4 Underline Tabs matching Bottom-Right Mockup */}
-      <div className="flex flex-wrap gap-5 border-b border-[#ddd4c2] dark:border-[#2a3a59]">
+      <div className="flex flex-wrap gap-5 border-b border-[var(--border)]">
         {(
           [
             ['general', 'General'],
@@ -129,8 +131,8 @@ export function SettingsClient({
             onClick={() => setActiveTab(key)}
             className={`border-b-2 pb-2.5 text-sm font-extrabold transition cursor-pointer ${
               activeTab === key
-                ? 'border-[#b84a32] text-[#b84a32] dark:text-[#fca5a5]'
-                : 'border-transparent text-[#4e5a70] hover:text-[#18294a] dark:text-[#a8b3c7] dark:hover:text-[#f4efe4]'
+                ? 'border-[#2459C5] text-[#2459C5] dark:border-[#4F8CFF] dark:text-[#4F8CFF]'
+                : 'border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
             }`}
           >
             {label}
@@ -140,10 +142,43 @@ export function SettingsClient({
 
       {/* TAB 1: GENERAL */}
       {activeTab === 'general' && (
-        <form onSubmit={saveSettings}>
+        <form onSubmit={saveSettings} className="space-y-4">
           <Card className="max-w-3xl">
             <CardHeader>
-              <CardTitle className="text-[#18294a] dark:text-[#f4efe4]">School Profile &amp; Branding</CardTitle>
+              <CardTitle>Appearance &amp; Theme</CardTitle>
+              <CardDescription>Choose Light (default), Charcoal Dark, or follow your operating system</CardDescription>
+            </CardHeader>
+            <CardContent className="grid grid-cols-3 gap-3">
+              {(
+                [
+                  ['light', 'Light', Sun, 'Clean light canvas'],
+                  ['dark', 'Dark', Moon, 'Charcoal low-light'],
+                  ['system', 'System', Monitor, 'Match device setting'],
+                ] as Array<[Theme, string, React.ComponentType<{ className?: string }>, string]>
+              ).map(([mode, label, Icon, hint]) => (
+                <button
+                  key={mode}
+                  type="button"
+                  onClick={() => setTheme(mode)}
+                  className={`flex items-center gap-3 rounded-[10px] border p-3 text-left transition cursor-pointer ${
+                    theme === mode
+                      ? 'border-[#2459C5] bg-blue-50/60 dark:border-[#4F8CFF] dark:bg-blue-950/30'
+                      : 'border-[var(--border)] bg-[var(--surface-muted)] hover:border-[var(--border-strong)]'
+                  }`}
+                >
+                  <Icon className="h-4 w-4 text-[#2459C5] dark:text-[#4F8CFF]" />
+                  <div>
+                    <p className="text-xs font-semibold text-[var(--text-primary)]">{label}</p>
+                    <p className="text-[11px] text-[var(--text-secondary)]">{hint}</p>
+                  </div>
+                </button>
+              ))}
+            </CardContent>
+          </Card>
+
+          <Card className="max-w-3xl">
+            <CardHeader>
+              <CardTitle>School Profile &amp; Branding</CardTitle>
               <CardDescription>Displayed on the sidebar crest, official fee receipts, and printed reports</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
@@ -189,7 +224,7 @@ export function SettingsClient({
         <form onSubmit={saveSettings} className="space-y-4">
           <Card className="max-w-2xl">
             <CardHeader>
-              <CardTitle className="text-[#18294a] dark:text-[#f4efe4]">Currency &amp; Receipt Numbering</CardTitle>
+              <CardTitle>Currency &amp; Receipt Numbering</CardTitle>
               <CardDescription>Configure NPR formatting and official receipt prefixes</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
@@ -211,11 +246,11 @@ export function SettingsClient({
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#ddd4c2] bg-[#fbf8f1] p-3.5 text-xs dark:border-[#2a3a59] dark:bg-[#101a2e]">
-                <span className="font-semibold text-[#4e5a70] dark:text-[#a8b3c7]">
-                  Need to edit per-class Tuition, Admission, or Examination Fee rates?
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-[var(--border)] bg-[var(--surface-muted)] p-3.5 text-xs">
+                <span className="font-medium text-[var(--text-secondary)]">
+                  Need to edit Fee Categories or per-class Monthly Fee, Admission, Annual, or Examination Fee rates?
                 </span>
-                <Link href="/fees?tab=structures" className="inline-flex items-center gap-1 font-bold text-[#b84a32] hover:underline">
+                <Link href="/fees?tab=structures" className="inline-flex items-center gap-1 font-semibold text-[#2459C5] hover:underline dark:text-[#4F8CFF]">
                   Open Fee Structures <ArrowRight className="h-3.5 w-3.5" />
                 </Link>
               </div>
@@ -236,7 +271,7 @@ export function SettingsClient({
         <form onSubmit={saveSettings} className="space-y-4">
           <Card className="max-w-2xl">
             <CardHeader>
-              <CardTitle className="text-[#18294a] dark:text-[#f4efe4]">Academic Year Configuration</CardTitle>
+              <CardTitle>Academic Year Configuration</CardTitle>
               <CardDescription>Select the active Bikram Sambat academic year for new admissions and billing</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
@@ -251,11 +286,11 @@ export function SettingsClient({
                 </Select>
               </div>
 
-              <div className="flex items-center justify-between rounded-xl border border-[#ddd4c2] bg-[#fbf8f1] p-3.5 text-xs dark:border-[#2a3a59] dark:bg-[#101a2e]">
-                <span className="font-semibold text-[#4e5a70] dark:text-[#a8b3c7]">
+              <div className="flex items-center justify-between rounded-[10px] border border-[var(--border)] bg-[var(--surface-muted)] p-3.5 text-xs">
+                <span className="font-medium text-[var(--text-secondary)]">
                   Manage classes or create a new academic year session
                 </span>
-                <Link href="/classes" className="inline-flex items-center gap-1 font-bold text-[#b84a32] hover:underline">
+                <Link href="/classes" className="inline-flex items-center gap-1 font-semibold text-[#2459C5] hover:underline dark:text-[#4F8CFF]">
                   Classes &amp; Sessions <ArrowRight className="h-3.5 w-3.5" />
                 </Link>
               </div>
@@ -276,8 +311,8 @@ export function SettingsClient({
         <div className="space-y-5">
           <Card>
             <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-[#18294a] dark:text-[#f4efe4]">
-                <Shield className="h-4 w-4 text-[#b84a32]" />
+              <CardTitle className="flex items-center gap-2">
+                <Shield className="h-4 w-4 text-[#2459C5] dark:text-[#4F8CFF]" />
                 Staff Directory &amp; Role Permissions
               </CardTitle>
               <CardDescription>
@@ -287,7 +322,7 @@ export function SettingsClient({
             <CardContent className="overflow-x-auto">
               <table className="w-full text-left text-sm">
                 <thead>
-                  <tr className="border-b border-[#ddd4c2] bg-[#efe9db] text-xs font-bold uppercase text-[#18294a] dark:border-[#2a3a59] dark:bg-[#1c2a45] dark:text-[#e6dfd1]">
+                  <tr className="border-b border-[var(--border)] bg-[var(--surface-muted)] text-xs font-semibold uppercase text-[var(--text-secondary)]">
                     <th className="px-3 py-2.5">Full Name</th>
                     <th className="px-3 py-2.5">Email</th>
                     <th className="px-3 py-2.5">Phone</th>
@@ -309,7 +344,7 @@ export function SettingsClient({
                           className="h-8 text-xs font-semibold"
                         />
                       </td>
-                      <td className="px-3 py-3 text-xs text-[#4e5a70] dark:text-[#a8b3c7]">{u.email}</td>
+                      <td className="px-3 py-3 text-xs text-[var(--text-secondary)]">{u.email}</td>
                       <td className="px-3 py-3">
                         <Input
                           value={u.phone || ''}
@@ -357,16 +392,16 @@ export function SettingsClient({
 
           <Card>
             <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-sm text-[#18294a] dark:text-[#f4efe4]">
-                <Info className="h-4 w-4 text-[#b84a32]" />
+              <CardTitle className="flex items-center gap-2 text-sm">
+                <Info className="h-4 w-4 text-[#2459C5] dark:text-[#4F8CFF]" />
                 Staff Role Capabilities Guide
               </CardTitle>
             </CardHeader>
             <CardContent className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
               {STAFF_ROLES.map((role) => (
-                <div key={role} className="rounded-xl border border-[#ddd4c2] bg-[#fbf8f1] p-3 text-xs dark:border-[#2a3a59] dark:bg-[#101a2e]">
+                <div key={role} className="rounded-[10px] border border-[var(--border)] bg-[var(--surface-muted)] p-3 text-xs">
                   <Badge className="mb-1">{role}</Badge>
-                  <p className="text-[#4e5a70] dark:text-[#a8b3c7]">{ROLE_GUIDE[role]}</p>
+                  <p className="text-[var(--text-secondary)]">{ROLE_GUIDE[role]}</p>
                 </div>
               ))}
             </CardContent>

@@ -112,6 +112,40 @@ export interface FeeStructure {
   other_charges: number;
 }
 
+export type FeeCategoryType = 'Monthly' | 'Annual' | 'Admission' | 'Examination' | 'Other';
+export type FeeFrequency = 'Recurring' | 'One-Time';
+
+export interface FeeCategory {
+  id: string;
+  name: string;
+  code: string;
+  fee_type: FeeCategoryType;
+  frequency: FeeFrequency;
+  is_discountable: boolean;
+  is_active: boolean;
+  sort_order: number;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface ClassFeeRate {
+  id: string;
+  academic_session_id: string;
+  class_id: string;
+  fee_category_id: string;
+  amount: number;
+  is_enabled: boolean;
+}
+
+export interface InvoiceLineItem {
+  category_id?: string | null;
+  code?: string | null;
+  name: string;
+  fee_type?: FeeCategoryType;
+  amount: number;
+  remarks?: string | null;
+}
+
 export interface FeeInvoice {
   id: string;
   invoice_number: string;
@@ -128,6 +162,7 @@ export interface FeeInvoice {
   other_amount: number;
   custom_charge_label: string | null;
   custom_charge_amount: number;
+  line_items?: InvoiceLineItem[];
   advance_applied: number;
   discount_amount: number;
   scholarship_label: string | null;

@@ -254,10 +254,10 @@ export function ReportsClient({
         (s) => s.discount_type !== 'None' && s.discount_value > 0
       ).length;
       return [
-        { label: 'Matched Students', value: String(filteredStudents.length), tone: 'text-[#18294a] dark:text-[#f4efe4]' },
-        { label: 'Active Status', value: String(activeCount), tone: 'text-[#1f7a5c] dark:text-[#6ee7b7]' },
-        { label: 'With Scholarship', value: String(schCount), tone: 'text-[#a96209] dark:text-[#fcd34d]' },
-        { label: 'Classes Covered', value: String(new Set(filteredStudents.map((s) => s.class_name)).size), tone: 'text-[#18294a] dark:text-[#93c5fd]' },
+        { label: 'Matched Students', value: String(filteredStudents.length), tone: 'text-[var(--text-primary)]' },
+        { label: 'Active Status', value: String(activeCount), tone: 'text-emerald-600 dark:text-[#4ADE80]' },
+        { label: 'With Scholarship', value: String(schCount), tone: 'text-amber-600 dark:text-[#FBBF24]' },
+        { label: 'Classes Covered', value: String(new Set(filteredStudents.map((s) => s.class_name)).size), tone: 'text-[#2459C5] dark:text-[#60A5FA]' },
       ];
     }
     if (isOutstanding) {
@@ -265,10 +265,10 @@ export function ReportsClient({
       const totalPaid = filteredInvoices.reduce((s, i) => s + i.paid_amount, 0);
       const totalBal = filteredInvoices.reduce((s, i) => s + i.balance_amount, 0);
       return [
-        { label: 'Due Invoices', value: String(filteredInvoices.length), tone: 'text-[#18294a] dark:text-[#f4efe4]' },
-        { label: 'Discounts Applied', value: formatNPR(totalDisc, currency), tone: 'text-[#a96209] dark:text-[#fcd34d]' },
-        { label: 'Partial Paid', value: formatNPR(totalPaid, currency), tone: 'text-[#1f7a5c] dark:text-[#6ee7b7]' },
-        { label: 'Total Balance Due', value: formatNPR(totalBal, currency), tone: 'text-[#b84a32] dark:text-[#fca5a5]' },
+        { label: 'Due Invoices', value: String(filteredInvoices.length), tone: 'text-[var(--text-primary)]' },
+        { label: 'Discounts Applied', value: formatNPR(totalDisc, currency), tone: 'text-amber-600 dark:text-[#FBBF24]' },
+        { label: 'Partial Paid', value: formatNPR(totalPaid, currency), tone: 'text-emerald-600 dark:text-[#4ADE80]' },
+        { label: 'Total Balance Due', value: formatNPR(totalBal, currency), tone: 'text-red-600 dark:text-[#F87171]' },
       ];
     }
     const totalAmt = filteredPayments.reduce((s, p) => s + p.amount_paid, 0);
@@ -277,10 +277,10 @@ export function ReportsClient({
       .reduce((s, p) => s + p.amount_paid, 0);
     const digitalAmt = totalAmt - cashAmt;
     return [
-      { label: 'Total Receipts', value: String(filteredPayments.length), tone: 'text-[#18294a] dark:text-[#f4efe4]' },
-      { label: 'Total Collected', value: formatNPR(totalAmt, currency), tone: 'text-[#1f7a5c] dark:text-[#6ee7b7]' },
-      { label: 'Cash Payments', value: formatNPR(cashAmt, currency), tone: 'text-[#18294a] dark:text-[#93c5fd]' },
-      { label: 'Digital / Bank / Cheque', value: formatNPR(digitalAmt, currency), tone: 'text-[#0f766e] dark:text-[#5eead4]' },
+      { label: 'Total Receipts', value: String(filteredPayments.length), tone: 'text-[var(--text-primary)]' },
+      { label: 'Total Collected', value: formatNPR(totalAmt, currency), tone: 'text-emerald-600 dark:text-[#4ADE80]' },
+      { label: 'Cash Payments', value: formatNPR(cashAmt, currency), tone: 'text-[#2459C5] dark:text-[#60A5FA]' },
+      { label: 'Digital / Bank / Cheque', value: formatNPR(digitalAmt, currency), tone: 'text-teal-600 dark:text-teal-300' },
     ];
   }, [isStudentReport, isOutstanding, filteredStudents, filteredInvoices, filteredPayments, currency]);
 
@@ -379,14 +379,14 @@ export function ReportsClient({
       {/* Header */}
       <div className="no-print flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-start gap-3">
-          <div className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#18294a] text-[#fffdf8] dark:bg-[#233963]">
+          <div className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] bg-[#123778] text-white dark:bg-[#4F8CFF] dark:text-[#0F172A]">
             <BarChart3 className="h-5 w-5" />
           </div>
           <div>
-            <h1 className="font-display text-2xl font-semibold tracking-tight text-[#18294a] dark:text-[#f4efe4]">
+            <h1 className="text-2xl font-bold tracking-tight text-[var(--text-primary)]">
               Reports
             </h1>
-            <p className="text-sm text-[#4e5a70] dark:text-[#a8b3c7]">
+            <p className="text-sm text-[var(--text-secondary)]">
               Fee collection, outstanding dues, scholarships, and class-wise student analytics
             </p>
           </div>
@@ -402,17 +402,17 @@ export function ReportsClient({
       </div>
 
       {/* Category Underline Tabs */}
-      <div className="no-print flex gap-5 border-b border-[#ddd4c2] dark:border-[#2a3a59]">
+      <div className="no-print flex gap-5 border-b border-[var(--border)]">
         <button
           type="button"
           onClick={() => {
             setCategoryTab('fee');
             setReportType('monthly_collection');
           }}
-          className={`border-b-2 pb-2.5 text-sm font-bold transition cursor-pointer ${
+          className={`border-b-2 pb-2.5 text-sm font-semibold transition cursor-pointer ${
             categoryTab === 'fee'
-              ? 'border-[#b84a32] text-[#b84a32] dark:text-[#fca5a5]'
-              : 'border-transparent text-[#4e5a70] hover:text-[#18294a] dark:text-[#a8b3c7] dark:hover:text-[#f4efe4]'
+              ? 'border-[#2459C5] text-[#2459C5] dark:border-[#4F8CFF] dark:text-[#4F8CFF]'
+              : 'border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
           }`}
         >
           Fee &amp; Scholarship Reports
@@ -423,10 +423,10 @@ export function ReportsClient({
             setCategoryTab('student');
             setReportType('students_by_class');
           }}
-          className={`border-b-2 pb-2.5 text-sm font-bold transition cursor-pointer ${
+          className={`border-b-2 pb-2.5 text-sm font-semibold transition cursor-pointer ${
             categoryTab === 'student'
-              ? 'border-[#b84a32] text-[#b84a32] dark:text-[#fca5a5]'
-              : 'border-transparent text-[#4e5a70] hover:text-[#18294a] dark:text-[#a8b3c7] dark:hover:text-[#f4efe4]'
+              ? 'border-[#2459C5] text-[#2459C5] dark:border-[#4F8CFF] dark:text-[#4F8CFF]'
+              : 'border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
           }`}
         >
           Student &amp; Class Reports
@@ -446,23 +446,23 @@ export function ReportsClient({
                 setReportType(card.id);
                 setCategoryTab(card.category);
               }}
-              className={`group flex flex-col items-center justify-center rounded-xl border p-4 text-center transition-all cursor-pointer ${
+              className={`group flex flex-col items-center justify-center rounded-[12px] border p-4 text-center transition-all cursor-pointer ${
                 selected
-                  ? 'border-[#b84a32] bg-[#fae6e1]/45 shadow-xs dark:border-[#c8563d] dark:bg-[#3b1812]/40'
-                  : 'border-[#ddd4c2] bg-[#fffdf8] hover:border-[#b84a32]/70 hover:bg-[#fbf8f1] dark:border-[#2a3a59] dark:bg-[#152036] dark:hover:bg-[#1c2a45]'
+                  ? 'border-[#2459C5] bg-blue-50/70 shadow-[var(--shadow-sm)] dark:border-[#4F8CFF] dark:bg-blue-950/30'
+                  : 'border-[var(--border)] bg-[var(--surface)] hover:border-[#2459C5]/60 hover:bg-[var(--surface-hover)] dark:hover:border-[#4F8CFF]/60'
               }`}
             >
               <div
-                className={`mb-2.5 flex h-11 w-11 items-center justify-center rounded-xl transition ${
+                className={`mb-2.5 flex h-11 w-11 items-center justify-center rounded-[10px] transition ${
                   selected
-                    ? 'bg-[#b84a32] text-[#fffdf8]'
-                    : 'bg-[#efe9db] text-[#18294a] group-hover:bg-[#e5dcc9] dark:bg-[#1c2a45] dark:text-[#f4efe4]'
+                    ? 'bg-[#2459C5] text-white dark:bg-[#4F8CFF] dark:text-[#0F172A]'
+                    : 'bg-[var(--surface-muted)] text-[#123778] group-hover:bg-blue-50 group-hover:text-[#2459C5] dark:text-[#60A5FA]'
                 }`}
               >
                 <Icon className="h-5 w-5" />
               </div>
-              <p className="text-xs font-bold text-[#18294a] dark:text-[#f4efe4]">{card.title}</p>
-              <p className="mt-0.5 truncate text-[11px] font-medium text-[#4e5a70] dark:text-[#a8b3c7]">{card.metric}</p>
+              <p className="text-xs font-semibold text-[var(--text-primary)]">{card.title}</p>
+              <p className="mt-0.5 truncate text-[11px] font-medium text-[var(--text-secondary)]">{card.metric}</p>
             </button>
           );
         })}
@@ -515,7 +515,7 @@ export function ReportsClient({
 
         <Card className="lg:col-span-7">
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm text-[#18294a] dark:text-[#f4efe4]">{activeCard.title} Breakdown</CardTitle>
+            <CardTitle className="text-sm">{activeCard.title} Breakdown</CardTitle>
             <CardDescription>
               {isStudentReport
                 ? 'Filtered student count by class'
@@ -527,21 +527,21 @@ export function ReportsClient({
           <CardContent className="h-44 pt-0">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={chartData}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#ddd4c2" vertical={false} />
-                <XAxis dataKey="label" fontSize={11} tick={{ fill: '#4e5a70' }} axisLine={false} tickLine={false} />
-                <YAxis fontSize={11} tick={{ fill: '#4e5a70' }} allowDecimals={false} axisLine={false} tickLine={false} />
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
+                <XAxis dataKey="label" fontSize={11} tick={{ fill: 'var(--text-secondary)' }} axisLine={false} tickLine={false} />
+                <YAxis fontSize={11} tick={{ fill: 'var(--text-secondary)' }} allowDecimals={false} axisLine={false} tickLine={false} />
                 <Tooltip
                   contentStyle={{
-                    backgroundColor: '#fffdf8',
-                    borderColor: '#c5b9a2',
+                    backgroundColor: 'var(--surface-raised)',
+                    borderColor: 'var(--border)',
                     borderRadius: '8px',
                     fontSize: '12px',
-                    color: '#18294a',
+                    color: 'var(--text-primary)',
                   }}
                 />
                 <Bar
                   dataKey="value"
-                  fill={isOutstanding ? '#b84a32' : isStudentReport ? '#18294a' : '#1f7a5c'}
+                  fill={isOutstanding ? '#EF4444' : isStudentReport ? '#123778' : '#2459C5'}
                   radius={[4, 4, 0, 0]}
                   maxBarSize={36}
                 />
@@ -553,18 +553,18 @@ export function ReportsClient({
 
       {/* Printable Report Table */}
       <Card id="printable-document" className="overflow-hidden p-6">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b-2 border-[#18294a] pb-3 dark:border-[#3a4e73]">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b-2 border-[#123778] pb-3 dark:border-[var(--border-strong)]">
           <div className="flex items-center gap-3">
             <SchoolCrest size="sm" logoUrl={schoolLogoUrl} />
             <div>
-              <h2 className="font-display text-lg font-semibold text-[#18294a] dark:text-[#f4efe4]">{schoolName}</h2>
-              <p className="text-xs font-bold uppercase tracking-wider text-[#b84a32] dark:text-[#fca5a5]">
+              <h2 className="text-lg font-bold text-[#123778] dark:text-[var(--text-primary)]">{schoolName}</h2>
+              <p className="text-xs font-semibold uppercase tracking-wider text-[#2459C5] dark:text-[#60A5FA]">
                 {activeCard.title}
               </p>
             </div>
           </div>
           <div className="flex items-center gap-3">
-            <div className="text-right text-xs text-[#4e5a70] dark:text-[#a8b3c7]">
+            <div className="text-right text-xs text-[var(--text-secondary)]">
               <p>Generated: {todayBs.readable} BS</p>
               <p>
                 Class: {classFilter === 'ALL' ? 'All' : classes.find((c) => c.id === classFilter)?.name}
@@ -578,7 +578,7 @@ export function ReportsClient({
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead>
-                <tr className="border-b border-[#ddd4c2] bg-[#efe9db] text-xs font-bold uppercase text-[#18294a] dark:border-[#2a3a59] dark:bg-[#1c2a45] dark:text-[#e6dfd1]">
+                <tr className="border-b border-[var(--border)] bg-[var(--surface-muted)] text-xs font-semibold uppercase text-[var(--text-secondary)]">
                   {repStudentTable.isVisible('student_code') && <th className={repStudentTable.cellPadClass}>ID</th>}
                   {repStudentTable.isVisible('student') && <th className={repStudentTable.cellPadClass}>Student Name</th>}
                   {repStudentTable.isVisible('class') && <th className={repStudentTable.cellPadClass}>Class</th>}
@@ -587,23 +587,23 @@ export function ReportsClient({
                   {repStudentTable.isVisible('status') && <th className={repStudentTable.cellPadClass}>Status</th>}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#ddd4c2] dark:divide-[#2a3a59]">
+              <tbody className="divide-y divide-[var(--border)]">
                 {filteredStudents.length === 0 ? (
                   <tr>
-                    <td colSpan={Math.max(1, repStudentTable.visibleCount)} className="py-8 text-center text-[#4e5a70] dark:text-[#a8b3c7]">
+                    <td colSpan={Math.max(1, repStudentTable.visibleCount)} className="py-8 text-center text-[var(--text-secondary)]">
                       No matching records.
                     </td>
                   </tr>
                 ) : (
                   filteredStudents.map((s) => (
-                    <tr key={s.id} className="hover:bg-[#fbf8f1] dark:hover:bg-[#1c2a45]/50">
+                    <tr key={s.id} className="hover:bg-[var(--surface-hover)]">
                       {repStudentTable.isVisible('student_code') && (
-                        <td className={`${repStudentTable.cellPadClass} font-mono text-[11px] text-[#5b677e] dark:text-[#a8b3c7]`}>
+                        <td className={`${repStudentTable.cellPadClass} font-mono text-[11px] text-[var(--text-muted)]`}>
                           {s.student_code}
                         </td>
                       )}
                       {repStudentTable.isVisible('student') && (
-                        <td className={`${repStudentTable.cellPadClass} font-bold text-[#18294a] dark:text-[#f4efe4]`}>{s.full_name}</td>
+                        <td className={`${repStudentTable.cellPadClass} font-semibold text-[var(--text-primary)]`}>{s.full_name}</td>
                       )}
                       {repStudentTable.isVisible('class') && (
                         <td className={repStudentTable.cellPadClass}>{s.class_name}</td>
@@ -640,7 +640,7 @@ export function ReportsClient({
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead>
-                <tr className="border-b border-[#ddd4c2] bg-[#efe9db] text-xs font-bold uppercase text-[#18294a] dark:border-[#2a3a59] dark:bg-[#1c2a45] dark:text-[#e6dfd1]">
+                <tr className="border-b border-[var(--border)] bg-[var(--surface-muted)] text-xs font-semibold uppercase text-[var(--text-secondary)]">
                   {repOutstandingTable.isVisible('invoice_number') && <th className={repOutstandingTable.cellPadClass}>Invoice ID</th>}
                   {repOutstandingTable.isVisible('student') && <th className={repOutstandingTable.cellPadClass}>Student</th>}
                   {repOutstandingTable.isVisible('class') && <th className={repOutstandingTable.cellPadClass}>Class</th>}
@@ -651,23 +651,23 @@ export function ReportsClient({
                   {repOutstandingTable.isVisible('balance') && <th className={`${repOutstandingTable.cellPadClass} text-right`}>Balance</th>}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#ddd4c2] dark:divide-[#2a3a59]">
+              <tbody className="divide-y divide-[var(--border)]">
                 {filteredInvoices.length === 0 ? (
                   <tr>
-                    <td colSpan={Math.max(1, repOutstandingTable.visibleCount)} className="py-8 text-center text-[#4e5a70] dark:text-[#a8b3c7]">
+                    <td colSpan={Math.max(1, repOutstandingTable.visibleCount)} className="py-8 text-center text-[var(--text-secondary)]">
                       No outstanding invoices.
                     </td>
                   </tr>
                 ) : (
                   filteredInvoices.map((i) => (
-                    <tr key={i.id} className="hover:bg-[#fbf8f1] dark:hover:bg-[#1c2a45]/50">
+                    <tr key={i.id} className="hover:bg-[var(--surface-hover)]">
                       {repOutstandingTable.isVisible('invoice_number') && (
-                        <td className={`${repOutstandingTable.cellPadClass} font-mono text-[11px] text-[#5b677e] dark:text-[#a8b3c7]`}>
+                        <td className={`${repOutstandingTable.cellPadClass} font-mono text-[11px] text-[var(--text-muted)]`}>
                           {i.invoice_number}
                         </td>
                       )}
                       {repOutstandingTable.isVisible('student') && (
-                        <td className={`${repOutstandingTable.cellPadClass} font-bold text-[#18294a] dark:text-[#f4efe4]`}>{i.student_name}</td>
+                        <td className={`${repOutstandingTable.cellPadClass} font-semibold text-[var(--text-primary)]`}>{i.student_name}</td>
                       )}
                       {repOutstandingTable.isVisible('class') && (
                         <td className={repOutstandingTable.cellPadClass}>{i.class_name}</td>
@@ -730,7 +730,7 @@ export function ReportsClient({
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead>
-                <tr className="border-b border-[#ddd4c2] bg-[#efe9db] text-xs font-bold uppercase text-[#18294a] dark:border-[#2a3a59] dark:bg-[#1c2a45] dark:text-[#e6dfd1]">
+                <tr className="border-b border-[var(--border)] bg-[var(--surface-muted)] text-xs font-semibold uppercase text-[var(--text-secondary)]">
                   {repPaymentTable.isVisible('receipt_number') && <th className={repPaymentTable.cellPadClass}>Receipt ID</th>}
                   {repPaymentTable.isVisible('student') && <th className={repPaymentTable.cellPadClass}>Student</th>}
                   {repPaymentTable.isVisible('date') && <th className={repPaymentTable.cellPadClass}>Date (BS)</th>}
@@ -738,21 +738,21 @@ export function ReportsClient({
                   {repPaymentTable.isVisible('amount') && <th className={`${repPaymentTable.cellPadClass} text-right`}>Amount Collected</th>}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#ddd4c2] dark:divide-[#2a3a59]">
+              <tbody className="divide-y divide-[var(--border)]">
                 {filteredPayments.length === 0 ? (
                   <tr>
-                    <td colSpan={Math.max(1, repPaymentTable.visibleCount)} className="py-8 text-center text-[#4e5a70] dark:text-[#a8b3c7]">
+                    <td colSpan={Math.max(1, repPaymentTable.visibleCount)} className="py-8 text-center text-[var(--text-secondary)]">
                       No payments found.
                     </td>
                   </tr>
                 ) : (
                   filteredPayments.map((p) => (
-                    <tr key={p.id} className="hover:bg-[#fbf8f1] dark:hover:bg-[#1c2a45]/50">
+                    <tr key={p.id} className="hover:bg-[var(--surface-hover)]">
                       {repPaymentTable.isVisible('receipt_number') && (
-                        <td className={`${repPaymentTable.cellPadClass} font-mono text-[11px] text-[#5b677e] dark:text-[#a8b3c7]`}>{p.receipt_number}</td>
+                        <td className={`${repPaymentTable.cellPadClass} font-mono text-[11px] text-[var(--text-muted)]`}>{p.receipt_number}</td>
                       )}
                       {repPaymentTable.isVisible('student') && (
-                        <td className={`${repPaymentTable.cellPadClass} font-bold text-[#18294a] dark:text-[#f4efe4]`}>{p.student_name}</td>
+                        <td className={`${repPaymentTable.cellPadClass} font-semibold text-[var(--text-primary)]`}>{p.student_name}</td>
                       )}
                       {repPaymentTable.isVisible('date') && (
                         <td className={repPaymentTable.cellPadClass}>{adToBs(p.payment_date).readable} BS</td>

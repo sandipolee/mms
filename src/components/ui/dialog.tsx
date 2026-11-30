@@ -43,36 +43,32 @@ export function Dialog({
 
   return (
     <div
-      className="no-print fixed inset-0 z-50 flex items-center justify-center bg-[#101d36]/60 p-4 backdrop-blur-[2px]"
+      className="print-reset fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
       role="dialog"
       aria-modal="true"
       aria-label={title}
     >
       <div
         className={cn(
-          'max-h-[90vh] w-full overflow-y-auto rounded-xl border border-[#c5b9a2] bg-[#fffdf8] shadow-xl dark:border-[#2a3a59] dark:bg-[#152036]',
+          'print-reset max-h-[92vh] w-full overflow-y-auto rounded-[16px] border border-[var(--border)] bg-[var(--surface-raised)] text-[var(--text-primary)] shadow-[var(--shadow-dialog)]',
           maxWidthClass || maxWidth || 'max-w-lg'
         )}
       >
-        <div className="sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-[#ddd4c2] bg-[#fbf8f1] px-6 py-4 dark:border-[#2a3a59] dark:bg-[#1c2a45]">
+        <div className="no-print sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-[var(--border)] bg-[var(--surface-raised)] px-6 py-4">
           <div>
-            <h2 className="font-display text-lg font-semibold tracking-tight text-[#18294a] dark:text-[#f4efe4]">
-              {title}
-            </h2>
-            {description && (
-              <p className="mt-0.5 text-xs text-[#4e5a70] dark:text-[#a8b3c7]">{description}</p>
-            )}
+            <h2 className="text-lg font-semibold tracking-tight text-[var(--text-primary)]">{title}</h2>
+            {description && <p className="mt-0.5 text-xs text-[var(--text-secondary)]">{description}</p>}
           </div>
           <button
             type="button"
             onClick={handleClose}
             aria-label="Close dialog"
-            className="rounded-lg border border-transparent p-1.5 text-[#4e5a70] transition-colors hover:border-[#ddd4c2] hover:bg-[#efe9db] hover:text-[#18294a] dark:text-[#a8b3c7] dark:hover:border-[#3a4e73] dark:hover:bg-[#253657] dark:hover:text-[#f4efe4]"
+            className="rounded-lg border border-transparent p-1.5 text-[var(--text-secondary)] transition-colors hover:border-[var(--border)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)] cursor-pointer"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
-        <div className="p-6">{children}</div>
+        <div className="print-reset p-6">{children}</div>
       </div>
     </div>
   );

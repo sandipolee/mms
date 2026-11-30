@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Lock, Mail, AlertCircle, ShieldCheck } from 'lucide-react';
+import { Lock, Mail, AlertCircle } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -39,65 +39,44 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-[#f6f2e9] p-4 sm:p-8 dark:bg-[#0e1626]">
-      <div className="grid w-full max-w-4xl overflow-hidden rounded-2xl border border-[#c5b9a2] bg-[#fffdf8] shadow-sheet lg:grid-cols-12 dark:border-[#2a3a59] dark:bg-[#152036]">
-        {/* Left Deep Indigo Masthead Panel */}
-        <div className="flex flex-col justify-between bg-[#18294a] p-6 sm:p-8 text-[#f6f2e9] lg:col-span-5 dark:bg-[#0b1220]">
-          <div>
-            <SchoolCrest size="md" />
-            <h1 className="font-display mt-4 text-2xl font-semibold leading-snug tracking-tight text-[#fffdf8]">
-              Bal Batika Montessori School
-            </h1>
-            <p className="mt-1.5 text-sm text-[#d5def0]">
-              Tulsipur-6, Dang • Learn • Grow • Excel
-            </p>
-            <div className="mt-4 border-t border-white/15 pt-4 text-xs leading-relaxed text-[#c7d2e5]">
-              Front-desk student register, Bikram Sambat monthly billing, advance credit accounting, and official school receipt desk.
-            </div>
-          </div>
-
-          <div className="mt-5 flex items-center justify-between border-t border-white/15 pt-3.5 text-xs text-[#c7d2e5]">
-            <span className="inline-flex items-center gap-1.5">
-              <ShieldCheck className="h-4 w-4 text-[#e7c986]" />
-              Authorized Staff Only
-            </span>
-            <span className="rounded border border-[#e7c986]/50 px-2 py-0.5 font-mono text-[11px] text-[#e7c986]">
-              MMS Desk
-            </span>
-          </div>
+    <div className="flex min-h-screen flex-col items-center justify-center bg-[var(--background)] p-4 sm:p-6">
+      <div className="w-full max-w-md rounded-[12px] border border-[var(--border)] bg-[var(--surface)] p-6 shadow-[var(--shadow-sm)] sm:p-8">
+        <div className="flex flex-col items-center border-b border-[var(--border)] pb-6 text-center">
+          <SchoolCrest size="xl" />
+          <h1 className="mt-4 text-xl font-bold tracking-tight text-[#123778] dark:text-[var(--text-primary)]">
+            Bal Batika Montessori School
+          </h1>
+          <p className="mt-1 text-xs font-medium text-[var(--text-secondary)]">
+            Tulsipur-6, Dang • Learn • Grow • Excel
+          </p>
         </div>
 
-        {/* Right Counter Sign-In Sheet */}
-        <div className="flex flex-col justify-center p-6 sm:p-10 lg:col-span-7">
-          <div className="mb-6">
-            <h2 className="font-display text-2xl font-semibold tracking-tight text-[#18294a] dark:text-[#f4efe4]">
-              Staff Counter Sign In
-            </h2>
-            <p className="mt-1 text-sm text-[#4e5a70] dark:text-[#a8b3c7]">
-              Sign in with your school email and password to open today&apos;s accounting register.
-            </p>
-          </div>
+        <div className="pt-6">
+          <h2 className="text-base font-semibold text-[var(--text-primary)]">Staff Sign In</h2>
+          <p className="mt-1 text-xs text-[var(--text-secondary)]">
+            Sign in with your school account to access students, fee billing, ledgers, and reports.
+          </p>
 
           {error && (
             <div
               role="alert"
-              className="mb-5 flex items-start gap-2.5 rounded-lg border border-[#e8beb5] bg-[#fae6e1] p-3 text-xs font-medium text-[#942e1b] dark:border-[#6e291d] dark:bg-[#3b1812] dark:text-[#fca5a5]"
+              className="mt-4 flex items-start gap-2.5 rounded-[8px] border border-red-200 bg-red-50 p-3 text-xs font-medium text-red-700 dark:border-red-900/60 dark:bg-red-950/50 dark:text-[#F87171]"
             >
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
               <span>{error}</span>
             </div>
           )}
 
-          <form onSubmit={handleLogin} className="space-y-4">
+          <form onSubmit={handleLogin} className="mt-5 space-y-4">
             <div>
               <label
                 htmlFor="login-email"
-                className="mb-1.5 block text-xs font-semibold text-[#18294a] dark:text-[#e6dfd1]"
+                className="mb-1.5 block text-xs font-medium text-[var(--text-primary)]"
               >
                 Staff Email
               </label>
               <div className="relative">
-                <Mail className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-[#4e5a70] dark:text-[#a8b3c7]" />
+                <Mail className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
                 <Input
                   id="login-email"
                   type="email"
@@ -114,12 +93,12 @@ export default function LoginPage() {
             <div>
               <label
                 htmlFor="login-password"
-                className="mb-1.5 block text-xs font-semibold text-[#18294a] dark:text-[#e6dfd1]"
+                className="mb-1.5 block text-xs font-medium text-[var(--text-primary)]"
               >
                 Password
               </label>
               <div className="relative">
-                <Lock className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-[#4e5a70] dark:text-[#a8b3c7]" />
+                <Lock className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
                 <Input
                   id="login-password"
                   type="password"
@@ -133,15 +112,13 @@ export default function LoginPage() {
               </div>
             </div>
 
-            <div className="pt-2">
-              <Button type="submit" variant="primary" size="lg" disabled={loading} className="w-full">
-                {loading ? 'Signing in...' : 'Open Accounting Register'}
-              </Button>
-            </div>
+            <Button type="submit" variant="primary" size="md" disabled={loading} className="w-full">
+              {loading ? 'Signing in...' : 'Sign In'}
+            </Button>
           </form>
 
-          <p className="mt-6 border-t border-[#ddd4c2] pt-4 text-xs text-[#4e5a70] dark:border-[#2a3a59] dark:text-[#a8b3c7]">
-            Need access or password reset? Contact your Bal Batika School Administrator.
+          <p className="mt-5 border-t border-[var(--border)] pt-4 text-center text-xs text-[var(--text-secondary)]">
+            Student Management System • Authorized School Staff Only
           </p>
         </div>
       </div>

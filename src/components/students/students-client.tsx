@@ -113,11 +113,11 @@ const SCHOLARSHIP_PRESETS = [
 ];
 
 const AVATAR_TONES = [
-  'bg-[#e8edf6] text-[#18294a]',
-  'bg-[#e4f3ec] text-[#185c45]',
-  'bg-[#f9efd8] text-[#8a4f06]',
-  'bg-[#fae6e1] text-[#942e1b]',
-  'bg-[#e1f3f1] text-[#0d5d56]',
+  'bg-blue-50 text-[#2459C5] dark:bg-blue-950/60 dark:text-[#60A5FA]',
+  'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-[#4ADE80]',
+  'bg-amber-50 text-amber-800 dark:bg-amber-950/60 dark:text-[#FBBF24]',
+  'bg-indigo-50 text-[#123778] dark:bg-indigo-950/60 dark:text-[#93C5FD]',
+  'bg-sky-50 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300',
 ];
 
 export function formatDiscountLabel(s: Pick<EnrichedStudent, 'discount_type' | 'discount_value' | 'scholarship_name'>) {
@@ -602,7 +602,7 @@ export function StudentsClient({
                 <ArrowLeft className="h-4 w-4" />
                 Back to Students
               </Button>
-              <h1 className="font-display text-xl font-semibold tracking-tight text-[#18294a] dark:text-[#f4efe4]">
+              <h1 className="text-xl font-bold tracking-tight text-[var(--text-primary)]">
                 Student Profile
               </h1>
             </div>
@@ -622,10 +622,10 @@ export function StudentsClient({
                 <img
                   src={profileStudent.photo_url}
                   alt={profileStudent.full_name}
-                  className="h-24 w-24 rounded-full border-2 border-[#c99a3b] object-cover shadow-sm"
+                  className="h-24 w-24 rounded-full border-2 border-[#E5E7EB] object-cover shadow-xs dark:border-[#414141]"
                 />
               ) : (
-                <div className="flex h-24 w-24 items-center justify-center rounded-full border-2 border-[#c99a3b] bg-[#18294a] text-2xl font-bold text-[#fffdf8] shadow-sm">
+                <div className="flex h-24 w-24 items-center justify-center rounded-full border-2 border-[#E5E7EB] bg-[#123778] text-2xl font-bold text-white shadow-xs dark:border-[#414141] dark:bg-[#4F8CFF] dark:text-[#0F172A]">
                   {profileStudent.full_name
                     .split(' ')
                     .map((n) => n[0])
@@ -635,10 +635,10 @@ export function StudentsClient({
                 </div>
               )}
 
-              <h2 className="font-display mt-3 text-lg font-semibold text-[#18294a] dark:text-[#f4efe4]">
+              <h2 className="mt-3 text-lg font-bold text-[var(--text-primary)]">
                 {profileStudent.full_name}
               </h2>
-              <p className="mt-0.5 text-xs font-medium text-[#4e5a70] dark:text-[#a8b3c7]">
+              <p className="mt-0.5 text-xs font-medium text-[var(--text-secondary)]">
                 Roll No: {profileStudent.roll_number ? String(profileStudent.roll_number).padStart(3, '0') : '—'} • Class:{' '}
                 {profileStudent.class_name}
               </p>
@@ -646,7 +646,7 @@ export function StudentsClient({
                 {profileStudent.status}
               </Badge>
 
-              <div className="mt-5 w-full space-y-1 border-t border-[#ddd4c2] pt-4 text-left dark:border-[#2a3a59]">
+              <div className="mt-5 w-full space-y-1 border-t border-[var(--border)] pt-4 text-left">
                 {(
                   [
                     ['overview', 'Overview', User],
@@ -658,10 +658,10 @@ export function StudentsClient({
                     key={key}
                     type="button"
                     onClick={() => setProfileTab(key)}
-                    className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-semibold transition cursor-pointer ${
+                    className={`flex w-full items-center gap-2.5 rounded-[8px] px-3 py-2 text-xs font-semibold transition cursor-pointer ${
                       profileTab === key
-                        ? 'bg-[#b84a32] text-[#fffdf8]'
-                        : 'text-[#4e5a70] hover:bg-[#efe9db] hover:text-[#18294a] dark:text-[#a8b3c7] dark:hover:bg-[#1c2a45] dark:hover:text-[#f4efe4]'
+                        ? 'bg-[#2459C5] text-white dark:bg-[#4F8CFF] dark:text-[#0F172A]'
+                        : 'text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]'
                     }`}
                   >
                     <Icon className="h-4 w-4" />
@@ -674,60 +674,60 @@ export function StudentsClient({
             {/* Center Student Information + Recent Fees Card */}
             <div className="space-y-5 lg:col-span-6">
               <Card className="p-6">
-                <h3 className="font-display border-b border-[#ddd4c2] pb-3 text-sm font-semibold text-[#18294a] dark:border-[#2a3a59] dark:text-[#f4efe4]">
+                <h3 className="border-b border-[var(--border)] pb-3 text-sm font-semibold text-[var(--text-primary)]">
                   {profileTab === 'guardian' ? 'Parent & Guardian Information' : 'Student Information'}
                 </h3>
 
                 {profileTab === 'guardian' ? (
                   <dl className="mt-4 space-y-3 text-sm">
                     <div className="grid grid-cols-3 gap-2">
-                      <dt className="text-[#4e5a70] dark:text-[#a8b3c7]">Primary Guardian</dt>
+                      <dt className="text-[var(--text-secondary)]">Primary Guardian</dt>
                       <dd className="col-span-2 font-semibold">: {profileStudent.guardian_name || '—'}</dd>
                     </div>
                     <div className="grid grid-cols-3 gap-2">
-                      <dt className="text-[#4e5a70] dark:text-[#a8b3c7]">Father&apos;s Name</dt>
+                      <dt className="text-[var(--text-secondary)]">Father&apos;s Name</dt>
                       <dd className="col-span-2 font-semibold">: {profileStudent.father_name || '—'}</dd>
                     </div>
                     <div className="grid grid-cols-3 gap-2">
-                      <dt className="text-[#4e5a70] dark:text-[#a8b3c7]">Mother&apos;s Name</dt>
+                      <dt className="text-[var(--text-secondary)]">Mother&apos;s Name</dt>
                       <dd className="col-span-2 font-semibold">: {profileStudent.mother_name || '—'}</dd>
                     </div>
                     <div className="grid grid-cols-3 gap-2">
-                      <dt className="text-[#4e5a70] dark:text-[#a8b3c7]">Contact Number</dt>
-                      <dd className="col-span-2 font-bold text-[#18294a] dark:text-[#f4efe4]">: {profileStudent.contact_number}</dd>
+                      <dt className="text-[var(--text-secondary)]">Contact Number</dt>
+                      <dd className="col-span-2 font-bold text-[var(--text-primary)]">: {profileStudent.contact_number}</dd>
                     </div>
                     <div className="grid grid-cols-3 gap-2">
-                      <dt className="text-[#4e5a70] dark:text-[#a8b3c7]">Email</dt>
+                      <dt className="text-[var(--text-secondary)]">Email</dt>
                       <dd className="col-span-2 font-semibold">: {profileStudent.parent_email || '—'}</dd>
                     </div>
                     <div className="grid grid-cols-3 gap-2">
-                      <dt className="text-[#4e5a70] dark:text-[#a8b3c7]">Occupation</dt>
+                      <dt className="text-[var(--text-secondary)]">Occupation</dt>
                       <dd className="col-span-2 font-semibold">: {profileStudent.occupation || '—'}</dd>
                     </div>
                   </dl>
                 ) : (
                   <dl className="mt-4 space-y-3 text-sm">
                     <div className="grid grid-cols-3 gap-2">
-                      <dt className="text-[#4e5a70] dark:text-[#a8b3c7]">Date of Birth</dt>
+                      <dt className="text-[var(--text-secondary)]">Date of Birth</dt>
                       <dd className="col-span-2 font-semibold">
                         : {adToBs(profileStudent.dob_ad).readable} BS ({profileStudent.dob_ad})
                       </dd>
                     </div>
                     <div className="grid grid-cols-3 gap-2">
-                      <dt className="text-[#4e5a70] dark:text-[#a8b3c7]">Gender</dt>
+                      <dt className="text-[var(--text-secondary)]">Gender</dt>
                       <dd className="col-span-2 font-semibold">: {profileStudent.gender}</dd>
                     </div>
                     <div className="grid grid-cols-3 gap-2">
-                      <dt className="text-[#4e5a70] dark:text-[#a8b3c7]">Address</dt>
+                      <dt className="text-[var(--text-secondary)]">Address</dt>
                       <dd className="col-span-2 font-semibold">: {profileStudent.address}</dd>
                     </div>
                     <div className="grid grid-cols-3 gap-2">
-                      <dt className="text-[#4e5a70] dark:text-[#a8b3c7]">Parent Name</dt>
+                      <dt className="text-[var(--text-secondary)]">Parent Name</dt>
                       <dd className="col-span-2 font-semibold">: {profileStudent.guardian_name}</dd>
                     </div>
                     <div className="grid grid-cols-3 gap-2">
-                      <dt className="text-[#4e5a70] dark:text-[#a8b3c7]">Contact</dt>
-                      <dd className="col-span-2 font-bold text-[#18294a] dark:text-[#f4efe4]">: {profileStudent.contact_number}</dd>
+                      <dt className="text-[var(--text-secondary)]">Contact</dt>
+                      <dd className="col-span-2 font-bold text-[var(--text-primary)]">: {profileStudent.contact_number}</dd>
                     </div>
                     <div className="grid grid-cols-3 gap-2">
                       <dt className="text-slate-500">Scholarship</dt>
@@ -740,12 +740,12 @@ export function StudentsClient({
               </Card>
 
               <Card className="p-6">
-                <div className="flex items-center justify-between border-b border-[#ddd4c2] pb-3 dark:border-[#2a3a59]">
-                  <h3 className="font-display text-sm font-semibold text-[#18294a] dark:text-[#f4efe4]">Recent Fees</h3>
+                <div className="flex items-center justify-between border-b border-[var(--border)] pb-3">
+                  <h3 className="text-sm font-semibold text-[var(--text-primary)]">Recent Fees</h3>
                   {canAccessLedger && (
                     <Link
                       href={`/fees?tab=ledger&studentId=${profileStudent.id}`}
-                      className="text-xs font-bold text-[#b84a32] hover:underline dark:text-[#fca5a5]"
+                      className="text-xs font-semibold text-[#2459C5] hover:underline dark:text-[#4F8CFF]"
                     >
                       Open Full Ledger →
                     </Link>
@@ -753,18 +753,18 @@ export function StudentsClient({
                 </div>
 
                 {!profileStudent.recent_fees || profileStudent.recent_fees.length === 0 ? (
-                  <p className="py-6 text-center text-xs text-[#4e5a70] dark:text-[#a8b3c7]">
+                  <p className="py-6 text-center text-xs text-[var(--text-secondary)]">
                     No fee invoices generated for this student yet.
                   </p>
                 ) : (
-                  <div className="mt-3 divide-y divide-[#ddd4c2] dark:divide-[#2a3a59]">
+                  <div className="mt-3 divide-y divide-[var(--border)]">
                     {profileStudent.recent_fees.map((fee) => (
                       <div key={fee.id} className="flex items-center justify-between py-2.5 text-sm">
                         <div>
-                          <p className="font-semibold text-[#18294a] dark:text-[#f4efe4]">
+                          <p className="font-semibold text-[var(--text-primary)]">
                             {fee.title || `${getBSMonthName(fee.billing_month_bs)} ${fee.billing_year_bs} BS`}
                           </p>
-                          <p className="text-[11px] text-[#4e5a70] dark:text-[#a8b3c7]">
+                          <p className="text-[11px] text-[var(--text-secondary)]">
                             {getBSMonthName(fee.billing_month_bs)} {fee.billing_year_bs} BS
                           </p>
                         </div>
@@ -810,21 +810,21 @@ export function StudentsClient({
 
             {/* Right Quick Actions Card */}
             <Card className="no-print h-fit space-y-3 p-5 lg:col-span-3">
-              <h3 className="font-display text-sm font-semibold text-[#18294a] dark:text-[#f4efe4]">Quick Actions</h3>
+              <h3 className="text-sm font-semibold text-[var(--text-primary)]">Quick Actions</h3>
               {canAccessLedger && (
                 <>
                   <Link
                     href={`/fees?tab=generate&mode=single&studentId=${profileStudent.id}`}
-                    className="flex h-10 w-full items-center justify-center gap-2 rounded-lg border border-[#c5b9a2] bg-[#fffdf8] px-4 text-xs font-bold text-[#18294a] transition hover:border-[#b84a32] hover:bg-[#fbf8f1] hover:text-[#b84a32] dark:border-[#3a4e73] dark:bg-[#101a2e] dark:text-[#f4efe4]"
+                    className="flex h-10 w-full items-center justify-center gap-2 rounded-[8px] border border-[var(--border-strong)] bg-[var(--surface)] px-4 text-xs font-semibold text-[var(--text-primary)] transition hover:border-[#2459C5] hover:bg-[var(--surface-hover)] hover:text-[#2459C5] dark:hover:border-[#4F8CFF] dark:hover:text-[#4F8CFF]"
                   >
-                    <Receipt className="h-4 w-4 text-[#b84a32]" />
+                    <Receipt className="h-4 w-4 text-[#2459C5] dark:text-[#4F8CFF]" />
                     Generate Bill
                   </Link>
                   <Link
                     href={`/fees?tab=ledger&studentId=${profileStudent.id}`}
-                    className="flex h-10 w-full items-center justify-center gap-2 rounded-lg border border-[#c5b9a2] bg-[#fffdf8] px-4 text-xs font-bold text-[#18294a] transition hover:border-[#b84a32] hover:bg-[#fbf8f1] hover:text-[#b84a32] dark:border-[#3a4e73] dark:bg-[#101a2e] dark:text-[#f4efe4]"
+                    className="flex h-10 w-full items-center justify-center gap-2 rounded-[8px] border border-[var(--border-strong)] bg-[var(--surface)] px-4 text-xs font-semibold text-[var(--text-primary)] transition hover:border-[#2459C5] hover:bg-[var(--surface-hover)] hover:text-[#2459C5] dark:hover:border-[#4F8CFF] dark:hover:text-[#4F8CFF]"
                   >
-                    <BookOpenCheck className="h-4 w-4 text-[#18294a] dark:text-[#e6dfd1]" />
+                    <BookOpenCheck className="h-4 w-4 text-[#2459C5] dark:text-[#4F8CFF]" />
                     View Ledger
                   </Link>
                 </>
@@ -841,14 +841,14 @@ export function StudentsClient({
           {/* STUDENTS LIST HEADER */}
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-start gap-3">
-              <div className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#18294a] text-[#fffdf8] dark:bg-[#233963]">
+              <div className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] bg-[#123778] text-white dark:bg-[#4F8CFF] dark:text-[#0F172A]">
                 <Users className="h-5 w-5" />
               </div>
               <div>
-                <h1 className="font-display text-2xl font-semibold tracking-tight text-[#18294a] dark:text-[#f4efe4]">
+                <h1 className="text-2xl font-bold tracking-tight text-[var(--text-primary)]">
                   Students
                 </h1>
-                <p className="text-sm text-[#4e5a70] dark:text-[#a8b3c7]">
+                <p className="text-sm text-[var(--text-secondary)]">
                   Manage student records, scholarships, and guardian contacts
                 </p>
               </div>
@@ -862,13 +862,13 @@ export function StudentsClient({
                 </Button>
               )}
               <Button variant="outline" onClick={handleExportExcel}>
-                <Download className="h-4 w-4 text-[#1f7a5c]" />
+                <Download className="h-4 w-4 text-[#22C55E]" />
                 Export Excel
               </Button>
               {canEdit && (
                 <>
                   <Button variant="outline" onClick={() => setExcelImportOpen(true)}>
-                    <Upload className="h-4 w-4 text-[#18294a] dark:text-[#e6dfd1]" />
+                    <Upload className="h-4 w-4 text-[#2459C5] dark:text-[#4F8CFF]" />
                     Import from Excel
                   </Button>
                   <Button onClick={openNew}>
@@ -937,7 +937,7 @@ export function StudentsClient({
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
                 <thead>
-                  <tr className="border-b border-[#ddd4c2] bg-[#efe9db] text-xs font-bold uppercase text-[#18294a] dark:border-[#2a3a59] dark:bg-[#1c2a45] dark:text-[#e6dfd1]">
+                  <tr className="border-b border-[var(--border)] bg-[var(--surface-muted)] text-xs font-semibold uppercase text-[var(--text-secondary)]">
                     {canEdit && <th className={`w-9 ${studentTable.cellPadClass}`}></th>}
                     {studentTable.isVisible('row_num') && <th className={`w-12 ${studentTable.cellPadClass}`}>#</th>}
                     {studentTable.isVisible('student_code') && <th className={studentTable.cellPadClass}>Student ID</th>}
@@ -976,7 +976,7 @@ export function StudentsClient({
                         .toUpperCase();
 
                       return (
-                        <tr key={s.id} className="transition hover:bg-[#fbf8f1] dark:hover:bg-[#1c2a45]/50">
+                        <tr key={s.id} className="transition hover:bg-[var(--surface-hover)]">
                           {canEdit && (
                             <td className={studentTable.cellPadClass}>
                               <input
@@ -987,15 +987,15 @@ export function StudentsClient({
                                     e.target.checked ? [...prev, s.id] : prev.filter((id) => id !== s.id)
                                   )
                                 }
-                                className="h-4 w-4 rounded border-[#c5b9a2] accent-[#b84a32]"
+                                className="h-4 w-4 rounded border-[var(--border-strong)] accent-[#2459C5] dark:accent-[#4F8CFF]"
                               />
                             </td>
                           )}
                           {studentTable.isVisible('row_num') && (
-                            <td className={`${studentTable.cellPadClass} font-semibold text-[#4e5a70] dark:text-[#a8b3c7]`}>{rowNum}</td>
+                            <td className={`${studentTable.cellPadClass} font-semibold text-[var(--text-secondary)]`}>{rowNum}</td>
                           )}
                           {studentTable.isVisible('student_code') && (
-                            <td className={`${studentTable.cellPadClass} font-mono text-[11px] text-[#5b677e] dark:text-[#a8b3c7]`}>
+                            <td className={`${studentTable.cellPadClass} font-mono text-[11px] text-[var(--text-muted)]`}>
                               {s.student_code}
                             </td>
                           )}
@@ -1023,7 +1023,7 @@ export function StudentsClient({
                                   setProfileTab('overview');
                                   setProfileStudent(s);
                                 }}
-                                className="text-left font-bold text-[#18294a] hover:text-[#b84a32] hover:underline dark:text-[#f4efe4] cursor-pointer"
+                                className="text-left font-semibold text-[var(--text-primary)] hover:text-[#2459C5] hover:underline dark:hover:text-[#4F8CFF] cursor-pointer"
                               >
                                 {s.full_name}
                               </button>
@@ -1080,7 +1080,7 @@ export function StudentsClient({
                                     type="button"
                                     onClick={() => openEdit(s)}
                                     title="Edit Student"
-                                    className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#ddd4c2] bg-[#fbf8f1] text-[#18294a] transition hover:border-[#b84a32] hover:text-[#b84a32] dark:border-[#2a3a59] dark:bg-[#1c2a45] dark:text-[#f4efe4] cursor-pointer"
+                                    className="flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface)] text-[#2459C5] transition hover:bg-blue-50 dark:text-[#60A5FA] dark:hover:bg-[#353535] cursor-pointer"
                                   >
                                     <Edit2 className="h-3.5 w-3.5" />
                                   </button>
@@ -1092,7 +1092,7 @@ export function StudentsClient({
                                     setProfileStudent(s);
                                   }}
                                   title="View Student Profile"
-                                  className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#ddd4c2] bg-[#fbf8f1] text-[#18294a] transition hover:border-[#b84a32] hover:text-[#b84a32] dark:border-[#2a3a59] dark:bg-[#1c2a45] dark:text-[#f4efe4] cursor-pointer"
+                                  className="flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface)] text-[#2459C5] transition hover:bg-blue-50 dark:text-[#60A5FA] dark:hover:bg-[#353535] cursor-pointer"
                                 >
                                   <Eye className="h-3.5 w-3.5" />
                                 </button>
@@ -1100,7 +1100,7 @@ export function StudentsClient({
                                   <Link
                                     href={`/fees?tab=ledger&studentId=${s.id}`}
                                     title="Open Student Ledger"
-                                    className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#ddd4c2] bg-[#efe9db] text-[#18294a] transition hover:border-[#b84a32] hover:text-[#b84a32] dark:border-[#2a3a59] dark:bg-[#1c2a45] dark:text-[#e6dfd1]"
+                                    className="flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface-muted)] text-[var(--text-secondary)] transition hover:text-[#2459C5] dark:hover:text-[#4F8CFF]"
                                   >
                                     <BookOpenCheck className="h-3.5 w-3.5" />
                                   </Link>
@@ -1110,7 +1110,7 @@ export function StudentsClient({
                                     type="button"
                                     onClick={() => handleStatusChange(s, 'Transferred')}
                                     title="Mark Transferred"
-                                    className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#e8beb5] bg-[#fae6e1] text-[#942e1b] transition hover:bg-[#f4d1c9] dark:border-[#6e291d] dark:bg-[#3b1812] dark:text-[#fca5a5] cursor-pointer"
+                                    className="flex h-8 w-8 items-center justify-center rounded-lg border border-red-200 bg-red-50 text-red-600 transition hover:bg-red-100 dark:border-red-900/60 dark:bg-red-950/40 dark:text-[#F87171] cursor-pointer"
                                   >
                                     <UserX className="h-3.5 w-3.5" />
                                   </button>
@@ -1127,7 +1127,7 @@ export function StudentsClient({
             </div>
 
             {/* Numbered Pagination Footer */}
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#ddd4c2] px-4 py-3 text-xs text-[#4e5a70] dark:border-[#2a3a59] dark:text-[#a8b3c7]">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border)] px-4 py-3 text-xs text-[var(--text-secondary)]">
               <span>
                 Showing {filtered.length === 0 ? 0 : startIdx + 1}–{Math.min(startIdx + pageSize, filtered.length)} of{' '}
                 {filtered.length} students
@@ -1137,7 +1137,7 @@ export function StudentsClient({
                   type="button"
                   disabled={safePage <= 1}
                   onClick={() => setPage((p) => Math.max(1, p - 1))}
-                  className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#c5b9a2] bg-[#fffdf8] text-[#18294a] hover:bg-[#efe9db] disabled:opacity-40 dark:border-[#2a3a59] dark:bg-[#101a2e] dark:text-[#f4efe4] cursor-pointer"
+                  className="flex h-8 w-8 items-center justify-center rounded-[8px] border border-[var(--border-strong)] bg-[var(--surface)] text-[var(--text-primary)] hover:bg-[var(--surface-hover)] disabled:opacity-40 cursor-pointer"
                 >
                   <ChevronLeft className="h-4 w-4" />
                 </button>
@@ -1146,10 +1146,10 @@ export function StudentsClient({
                     key={n}
                     type="button"
                     onClick={() => setPage(n)}
-                    className={`flex h-8 min-w-8 items-center justify-center rounded-lg px-2 text-xs font-bold transition cursor-pointer ${
+                    className={`flex h-8 min-w-8 items-center justify-center rounded-[8px] px-2 text-xs font-semibold transition cursor-pointer ${
                       n === safePage
-                        ? 'bg-[#b84a32] text-[#fffdf8] shadow-xs'
-                        : 'border border-[#c5b9a2] bg-[#fffdf8] text-[#18294a] hover:bg-[#efe9db] dark:border-[#2a3a59] dark:bg-[#101a2e] dark:text-[#e6dfd1]'
+                        ? 'bg-[#2459C5] text-white shadow-xs dark:bg-[#4F8CFF] dark:text-[#0F172A]'
+                        : 'border border-[var(--border-strong)] bg-[var(--surface)] text-[var(--text-primary)] hover:bg-[var(--surface-hover)]'
                     }`}
                   >
                     {n}
@@ -1159,7 +1159,7 @@ export function StudentsClient({
                   type="button"
                   disabled={safePage >= totalPages}
                   onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                  className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#c5b9a2] bg-[#fffdf8] text-[#18294a] hover:bg-[#efe9db] disabled:opacity-40 dark:border-[#2a3a59] dark:bg-[#101a2e] dark:text-[#f4efe4] cursor-pointer"
+                  className="flex h-8 w-8 items-center justify-center rounded-[8px] border border-[var(--border-strong)] bg-[var(--surface)] text-[var(--text-primary)] hover:bg-[var(--surface-hover)] disabled:opacity-40 cursor-pointer"
                 >
                   <ChevronRight className="h-4 w-4" />
                 </button>
@@ -1303,7 +1303,7 @@ export function StudentsClient({
                 <label className="mb-1 block text-xs font-bold">Discount Type</label>
                 <Select {...form.register('discount_type')}>
                   <option value="None">None (Full Fee)</option>
-                  <option value="Percentage">Percentage (% of Tuition)</option>
+                  <option value="Percentage">Percentage (% of Monthly Fee)</option>
                   <option value="Fixed">Fixed Amount (Rs. Off)</option>
                 </Select>
               </div>
@@ -1331,8 +1331,8 @@ export function StudentsClient({
             </div>
           </div>
 
-          <div className="border-t border-[#ddd4c2] pt-4 dark:border-[#2a3a59]">
-            <h4 className="font-display mb-3 text-sm font-semibold text-[#18294a] dark:text-[#f4efe4]">
+          <div className="border-t border-[var(--border)] pt-4">
+            <h4 className="mb-3 text-sm font-semibold text-[#123778] dark:text-[#60A5FA]">
               Parent / Guardian Information
             </h4>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">

@@ -1,89 +1,94 @@
 @import "tailwindcss";
-@custom-variant dark (&:where(.dark, .dark *));
+@custom-variant dark (&:where(.dark, .dark *, [data-theme="dark"], [data-theme="dark"] *));
 
 :root {
-  --bg-canvas: #f6f2e9;
-  --bg-surface: #fffdf8;
-  --bg-well: #efe9db;
-  --bg-rail: #18294a;
-  --bg-rail-deep: #101d36;
-  --ink-primary: #18294a;
-  --ink-body: #1f2a3e;
-  --ink-muted: #4e5a70;
-  --border-hairline: #ddd4c2;
-  --border-strong: #c5b9a2;
-  --stamp-vermilion: #b84a32;
-  --stamp-vermilion-hover: #9d3b26;
-  --seal-gold: #c99a3b;
-  --ledger-emerald: #1f7a5c;
-  --ledger-ochre: #a96209;
-  --ledger-teal: #0f766e;
-  --shadow-sheet: 0 1px 2px rgba(24, 41, 74, 0.04), 0 6px 18px rgba(24, 41, 74, 0.05);
+  color-scheme: light;
+  --primary: #123778;
+  --secondary: #2459C5;
+  --accent: #4F8CFF;
+
+  --background: #F7F8FA;
+  --sidebar: #123778;
+  --header: #FFFFFF;
+  --surface: #FFFFFF;
+  --surface-raised: #FFFFFF;
+  --surface-muted: #F1F3F6;
+  --surface-hover: #F5F7FA;
+
+  --text-primary: #0F172A;
+  --text-secondary: #64748B;
+  --text-muted: #94A3B8;
+
+  --border: #E5E7EB;
+  --border-strong: #D1D5DB;
+
+  --success: #22C55E;
+  --warning: #F59E0B;
+  --danger: #EF4444;
+  --info: #3B82F6;
+
+  --radius-card: 12px;
+  --radius-button: 8px;
+  --radius-input: 8px;
+
+  --shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
+  --shadow-md: 0 4px 8px rgba(15, 23, 42, 0.06), 0 2px 4px rgba(15, 23, 42, 0.04);
+  --shadow-lg: 0 12px 24px rgba(15, 23, 42, 0.10), 0 4px 8px rgba(15, 23, 42, 0.05);
+  --shadow-dialog: 0 20px 40px rgba(15, 23, 42, 0.18);
 }
 
+[data-theme="dark"],
 .dark {
-  --bg-canvas: #0e1626;
-  --bg-surface: #152036;
-  --bg-well: #1c2a45;
-  --bg-rail: #0b1220;
-  --bg-rail-deep: #070d18;
-  --ink-primary: #f4efe4;
-  --ink-body: #e6dfd1;
-  --ink-muted: #a8b3c7;
-  --border-hairline: #2a3a59;
-  --border-strong: #3a4e73;
-  --shadow-sheet: 0 2px 6px rgba(4, 8, 16, 0.35);
+  color-scheme: dark;
+  --primary: #4F8CFF;
+  --secondary: #4F8CFF;
+  --accent: #6BA0FF;
+
+  --background: #212121;
+  --sidebar: #171717;
+  --header: #2A2A2A;
+  --surface: #2A2A2A;
+  --surface-raised: #303030;
+  --surface-muted: #262626;
+  --surface-hover: #353535;
+
+  --text-primary: #F5F5F5;
+  --text-secondary: #B4B4B4;
+  --text-muted: #8A8A8A;
+
+  --border: #414141;
+  --border-strong: #555555;
+
+  --success: #4ADE80;
+  --warning: #FBBF24;
+  --danger: #F87171;
+  --info: #60A5FA;
+
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.12);
+  --shadow-sm: 0 2px 5px rgba(0, 0, 0, 0.16);
+  --shadow-md: 0 6px 14px rgba(0, 0, 0, 0.20);
+  --shadow-lg: 0 12px 28px rgba(0, 0, 0, 0.28);
+  --shadow-dialog: 0 20px 48px rgba(0, 0, 0, 0.40);
 }
 
 @theme inline {
-  --font-sans: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
-  --font-serif: var(--font-display), Georgia, serif;
-  --font-mono: var(--font-mono), ui-monospace, monospace;
+  --font-sans: var(--font-inter), var(--font-devanagari), ui-sans-serif, system-ui, sans-serif;
 }
 
 @layer base {
   html {
-    background-color: var(--bg-canvas);
-    color: var(--ink-body);
-    text-underline-offset: 3px;
+    background-color: var(--background);
+    color: var(--text-primary);
   }
 
   body {
-    caret-color: var(--stamp-vermilion);
-    font-feature-settings: "cv02", "cv03", "cv04";
-  }
-
-  ::selection {
-    background-color: #18294a;
-    color: #fffdf8;
-  }
-
-  .dark ::selection {
-    background-color: #b84a32;
-    color: #fffdf8;
+    font-family: var(--font-inter), var(--font-devanagari), ui-sans-serif, system-ui, sans-serif;
   }
 
   :focus-visible {
-    outline: 2px solid var(--stamp-vermilion);
+    outline: 3px solid rgba(79, 140, 255, 0.28);
     outline-offset: 2px;
-  }
-
-  ::-webkit-scrollbar {
-    width: 8px;
-    height: 8px;
-  }
-
-  ::-webkit-scrollbar-track {
-    background: var(--bg-canvas);
-  }
-
-  ::-webkit-scrollbar-thumb {
-    background: var(--border-strong);
-    border-radius: 999px;
-  }
-
-  ::-webkit-scrollbar-thumb:hover {
-    background: var(--ink-muted);
   }
 
   table th,
@@ -92,26 +97,62 @@
   }
 }
 
-.font-display {
-  font-family: var(--font-display), Georgia, serif;
+.shadow-card {
+  box-shadow: var(--shadow-sm);
 }
 
-.shadow-sheet {
-  box-shadow: var(--shadow-sheet);
+.shadow-card:hover {
+  box-shadow: var(--shadow-md);
+}
+
+/* Dual Quarter-A4 Physical Receipt Sheet: two 105mm x 148.5mm copies stacked vertically on 210mm x 297mm A4 */
+.receipt-a4-sheet {
+  width: 210mm;
+  max-width: 100%;
+  background: #ffffff;
+  color: #000000;
+}
+
+.receipt-quarter-copy {
+  width: 105mm;
+  min-height: 142mm;
+  max-height: 147mm;
+  box-sizing: border-box;
+  break-inside: avoid;
+  page-break-inside: avoid;
 }
 
 @media print {
   @page {
-    size: A4;
-    margin: 12mm;
+    size: A4 portrait;
+    margin: 0;
   }
+
+  html,
   body {
     background: #ffffff !important;
-    color: #111827 !important;
+    color: #000000 !important;
+    margin: 0 !important;
+    padding: 0 !important;
   }
+
   .no-print {
     display: none !important;
   }
+
+  /* Reset wrapper positioning inside print dialogs so quarter-A4 sheet prints cleanly on 1 page */
+  .print-reset {
+    position: static !important;
+    inset: auto !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    background: #ffffff !important;
+    overflow: visible !important;
+    max-height: none !important;
+    border: none !important;
+    box-shadow: none !important;
+  }
+
   #printable-document {
     display: block !important;
     width: 100% !important;
@@ -119,8 +160,32 @@
     border: none !important;
     box-shadow: none !important;
     background: #ffffff !important;
-    color: #111827 !important;
-    padding: 0 !important;
+    color: #000000 !important;
+    padding: 8mm !important;
     margin: 0 !important;
+  }
+
+  #printable-document.receipt-a4-sheet {
+    width: 210mm !important;
+    height: 297mm !important;
+    padding: 0 !important;
+    margin: 0 auto !important;
+    overflow: hidden !important;
+    page-break-after: avoid !important;
+    break-after: avoid !important;
+  }
+
+  .receipt-quarter-copy {
+    width: 105mm !important;
+    height: 148.5mm !important;
+    max-height: 148.5mm !important;
+    padding: 3.5mm 4.5mm !important;
+    overflow: hidden !important;
+    border-bottom: 1px dashed #666666 !important;
+    border-right: 1px dashed #999999 !important;
+  }
+
+  .receipt-quarter-copy:last-child {
+    border-bottom: none !important;
   }
 }

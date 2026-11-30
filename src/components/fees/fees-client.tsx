@@ -21,6 +21,9 @@ import {
   Share2,
   FileDown,
   CheckCircle2,
+  Edit2,
+  Power,
+  X,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { exportToCsv, formatNPR, numberToWordsNPR } from '@/lib/utils';
@@ -33,6 +36,7 @@ import { Dialog } from '@/components/ui/dialog';
 import { BSDatePicker } from '@/components/ui/bs-date-picker';
 import { SchoolCrest } from '@/components/ui/school-crest';
 import { SettlementBar } from '@/components/ui/settlement-bar';
+import { PrintableReceipt } from '@/components/fees/printable-receipt';
 import {
   TableColumnToggle,
   useTableCustomization,
@@ -40,8 +44,13 @@ import {
 } from '@/components/ui/table-column-toggle';
 import type {
   AcademicSession,
+  ClassFeeRate,
   DiscountType,
+  FeeCategory,
+  FeeCategoryType,
+  FeeFrequency,
   FeeStructure,
+  InvoiceLineItem,
   SchoolClass,
   SchoolSettings,
   UserRole,
@@ -107,6 +116,7 @@ interface InvoiceRow {
   student_code: string;
   class_id: string;
   class_name: string;
+  academic_session_id?: string;
   billing_month_bs: number;
   billing_year_bs: number;
   due_date: string;
@@ -117,6 +127,7 @@ interface InvoiceRow {
   other_amount: number;
   custom_charge_label: string | null;
   custom_charge_amount: number;
+  line_items?: InvoiceLineItem[];
   advance_applied: number;
   discount_amount: number;
   scholarship_label: string | null;
@@ -142,6 +153,7 @@ interface PaymentRow {
   other_amount: number;
   custom_charge_label: string | null;
   custom_charge_amount: number;
+  line_items?: InvoiceLineItem[];
   invoice_advance_applied: number;
   excess_advance_credited?: number;
   discount_amount: number;
@@ -161,7 +173,7 @@ interface PaymentRow {
 
 function computeStudentDiscount(
   student: Pick<BillingStudent, 'discount_type' | 'discount_value' | 'scholarship_name'>,
-  tuition: number,
+  monthlyFeeBase: number,
   grossTotal: number
 ): { discountAmount: number; label: string | null } {
   if (student.discount_type === 'None' || !student.discount_value || grossTotal <= 0) {
@@ -171,7 +183,7 @@ function computeStudentDiscount(
   let autoTag = '';
   if (student.discount_type === 'Percentage') {
     const pct = Math.min(100, Math.max(0, Number(student.discount_value)));
-    rawDiscount = Math.round((tuition * pct) / 100);
+    rawDiscount = Math.round((monthlyFeeBase * pct) / 100);
     autoTag = `${pct}%`;
   } else {
     rawDiscount = Math.max(0, Number(student.discount_value));
@@ -184,8 +196,11 @@ function computeStudentDiscount(
 
 export function FeesClient({
   classes,
+  sessions,
   currentSession,
   initialStructures,
+  initialCategories,
+  initialRates,
   students,
   initialInvoices,
   initialPayments,
@@ -198,8 +213,11 @@ export function FeesClient({
   initialAction = '',
 }: {
   classes: SchoolClass[];
+  sessions: AcademicSession[];
   currentSession: AcademicSession | null;
   initialStructures: FeeStructure[];
+  initialCategories: FeeCategory[];
+  initialRates: ClassFeeRate[];
   students: BillingStudent[];
   initialInvoices: InvoiceRow[];
   initialPayments: PaymentRow[];
@@ -221,6 +239,18 @@ export function FeesClient({
   const [tab, setTab] = useState<'ledger' | 'generate' | 'invoices' | 'payments' | 'structures'>(initialTab);
   const [genMode, setGenMode] = useState<'bulk' | 'single'>(initialGenMode);
   const [structures, setStructures] = useState<FeeStructure[]>(initialStructures);
+  const [categories, setCategories] = useState<FeeCategory[]>(initialCategories);
+  const [rates, setRates] = useState<ClassFeeRate[]>(initialRates);
+  const [rateSessionId, setRateSessionId] = useState<string>(currentSession?.id || sessions[0]?.id || '');
+
+  // Category CRUD modal state
+  const [catModalOpen, setCatModalOpen] = useState(false);
+  const [editingCatId, setEditingCatId] = useState<string | null>(null);
+  const [catName, setCatName] = useState('');
+  const [catType, setCatType] = useState<FeeCategoryType>('Other');
+  const [catFreq, setCatFreq] = useState<FeeFrequency>('Recurring');
+  const [catDiscountable, setCatDiscountable] = useState(false);
+
   const [invoices, setInvoices] = useState<InvoiceRow[]>(initialInvoices);
   const [payments, setPayments] = useState<PaymentRow[]>(initialPayments);
 
@@ -243,24 +273,37 @@ export function FeesClient({
   const [invClassFilter, setInvClassFilter] = useState('ALL');
   const [invStatusFilter, setInvStatusFilter] = useState('ALL');
 
-  // Bulk invoice generation state
-  const [genClassId, setGenClassId] = useState('ALL');
+  // 3-Step Bulk Monthly Fee Generation State
+  const [genStep, setGenStep] = useState<1 | 2>(1);
+  const [genSessionId, setGenSessionId] = useState<string>(currentSession?.id || sessions[0]?.id || '');
+  const [genSelectedClassIds, setGenSelectedClassIds] = useState<string[]>(() => classes.map((c) => c.id));
+  const [genStudentScope, setGenStudentScope] = useState<'all' | 'specific'>('all');
+  const [genPickedStudentIds, setGenPickedStudentIds] = useState<string[]>([]);
   const [genYearBs, setGenYearBs] = useState(todayBs.year);
   const [genMonthBs, setGenMonthBs] = useState(todayBs.month);
   const [genDueDate, setGenDueDate] = useState(getTodayAD());
   const [genTitle, setGenTitle] = useState(`Monthly Fee — ${getBSMonthName(todayBs.month)} ${todayBs.year} BS`);
   const [genTitleEdited, setGenTitleEdited] = useState(false);
-  const [includeTuition, setIncludeTuition] = useState(true);
-  const [fallbackTuition, setFallbackTuition] = useState(0);
-  const [includeExam, setIncludeExam] = useState(false);
-  const [genExamOverride, setGenExamOverride] = useState(0);
-  const [includeAdmission, setIncludeAdmission] = useState(false);
-  const [includeOther, setIncludeOther] = useState(true);
+  const [genSelectedCategoryIds, setGenSelectedCategoryIds] = useState<string[]>(() =>
+    initialCategories.filter((c) => c.is_active && (c.fee_type === 'Monthly' || c.code === 'other_charges')).map((c) => c.id)
+  );
+  const [fallbackMonthlyFee, setFallbackMonthlyFee] = useState(0);
   const [genCustomLabel, setGenCustomLabel] = useState('');
   const [genCustomAmount, setGenCustomAmount] = useState(0);
   const [genApplyDiscount, setGenApplyDiscount] = useState(true);
   const [genApplyAdvance, setGenApplyAdvance] = useState(true);
   const [genSkipExisting, setGenSkipExisting] = useState(true);
+  const [genRemovedStudentIds, setGenRemovedStudentIds] = useState<string[]>([]);
+  const [genDeselectedStudentIds, setGenDeselectedStudentIds] = useState<string[]>([]);
+  const [confirmGenOpen, setConfirmGenOpen] = useState(false);
+  const [genResultSummary, setGenResultSummary] = useState<{
+    count: number;
+    total: number;
+    title: string;
+    monthLabel: string;
+    sessionName: string;
+    notes: string[];
+  } | null>(null);
   const [saving, setSaving] = useState(false);
 
   // Single bill state (inline in Generate tab + optional modal shortcut)
@@ -349,36 +392,254 @@ export function FeesClient({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  function updateStructureField(cid: string, field: keyof FeeStructure, val: number) {
-    setStructures((prev) => {
-      const exists = prev.some((s) => s.class_id === cid);
-      if (exists) {
-        return prev.map((s) => (s.class_id === cid ? { ...s, [field]: val } : s));
+  function getRateRecord(sessionId: string, cid: string, catId: string) {
+    return rates.find(
+      (r) => r.academic_session_id === sessionId && r.class_id === cid && r.fee_category_id === catId
+    );
+  }
+
+  function getRateAmount(sessionId: string, cid: string, cat: FeeCategory): number {
+    const rec = getRateRecord(sessionId, cid, cat.id);
+    if (rec) return Number(rec.amount || 0);
+    // Fallback to legacy fee_structures if no explicit class_fee_rates row exists yet
+    if (sessionId === currentSession?.id) {
+      const fs = getStructureForClass(cid);
+      if (cat.code === 'monthly_fee') return Number(fs.monthly_tuition_fee || 0);
+      if (cat.code === 'admission_fee') return Number(fs.admission_fee || 0);
+      if (cat.code === 'exam_fee') return Number(fs.examination_fee || 0);
+      if (cat.code === 'other_charges') return Number(fs.other_charges || 0);
+    }
+    return 0;
+  }
+
+  function isRateEnabled(sessionId: string, cid: string, catId: string): boolean {
+    const rec = getRateRecord(sessionId, cid, catId);
+    return rec ? rec.is_enabled : true;
+  }
+
+  function updateMatrixAmount(sessionId: string, cid: string, catId: string, val: number) {
+    setRates((prev) => {
+      const idx = prev.findIndex(
+        (r) => r.academic_session_id === sessionId && r.class_id === cid && r.fee_category_id === catId
+      );
+      if (idx >= 0) {
+        return prev.map((r, i) => (i === idx ? { ...r, amount: Math.max(0, val) } : r));
       }
-      return [...prev, { ...getStructureForClass(cid), [field]: val }];
+      return [
+        ...prev,
+        {
+          id: `tmp-${sessionId}-${cid}-${catId}`,
+          academic_session_id: sessionId,
+          class_id: cid,
+          fee_category_id: catId,
+          amount: Math.max(0, val),
+          is_enabled: true,
+        },
+      ];
     });
   }
 
-  async function saveStructure(cid: string) {
-    if (!currentSession) return;
-    const st = getStructureForClass(cid);
+  function toggleMatrixEnabled(sessionId: string, cid: string, catId: string) {
+    const current = isRateEnabled(sessionId, cid, catId);
+    setRates((prev) => {
+      const idx = prev.findIndex(
+        (r) => r.academic_session_id === sessionId && r.class_id === cid && r.fee_category_id === catId
+      );
+      if (idx >= 0) {
+        return prev.map((r, i) => (i === idx ? { ...r, is_enabled: !current } : r));
+      }
+      const cat = categories.find((c) => c.id === catId);
+      return [
+        ...prev,
+        {
+          id: `tmp-${sessionId}-${cid}-${catId}`,
+          academic_session_id: sessionId,
+          class_id: cid,
+          fee_category_id: catId,
+          amount: cat ? getRateAmount(sessionId, cid, cat) : 0,
+          is_enabled: !current,
+        },
+      ];
+    });
+  }
+
+  async function saveClassMatrixRates(cid: string) {
+    if (!rateSessionId) return;
     setSaving(true);
     try {
-      const { error } = await supabase.from('fee_structures').upsert(
+      const upserts = categories.map((cat) => ({
+        academic_session_id: rateSessionId,
+        class_id: cid,
+        fee_category_id: cat.id,
+        amount: getRateAmount(rateSessionId, cid, cat),
+        is_enabled: isRateEnabled(rateSessionId, cid, cat.id),
+      }));
+
+      const { data: savedRates, error } = await supabase
+        .from('class_fee_rates')
+        .upsert(upserts, { onConflict: 'academic_session_id,class_id,fee_category_id' })
+        .select('*');
+      if (error) throw error;
+
+      if (savedRates) {
+        setRates((prev) => {
+          const other = prev.filter((r) => !(r.academic_session_id === rateSessionId && r.class_id === cid));
+          return [...other, ...(savedRates as ClassFeeRate[])];
+        });
+      }
+
+      // Sync core codes back into legacy fee_structures for backwards compatibility
+      const monthlyCat = categories.find((c) => c.code === 'monthly_fee' || c.fee_type === 'Monthly');
+      const admCat = categories.find((c) => c.code === 'admission_fee');
+      const examCat = categories.find((c) => c.code === 'exam_fee');
+      const otherCat = categories.find((c) => c.code === 'other_charges');
+      const mAmt = monthlyCat && isRateEnabled(rateSessionId, cid, monthlyCat.id) ? getRateAmount(rateSessionId, cid, monthlyCat) : 0;
+      const aAmt = admCat && isRateEnabled(rateSessionId, cid, admCat.id) ? getRateAmount(rateSessionId, cid, admCat) : 0;
+      const eAmt = examCat && isRateEnabled(rateSessionId, cid, examCat.id) ? getRateAmount(rateSessionId, cid, examCat) : 0;
+      const oAmt = otherCat && isRateEnabled(rateSessionId, cid, otherCat.id) ? getRateAmount(rateSessionId, cid, otherCat) : 0;
+
+      await supabase.from('fee_structures').upsert(
         {
           class_id: cid,
-          academic_session_id: currentSession.id,
-          monthly_tuition_fee: Number(st.monthly_tuition_fee),
-          admission_fee: Number(st.admission_fee),
-          examination_fee: Number(st.examination_fee),
-          other_charges: Number(st.other_charges),
+          academic_session_id: rateSessionId,
+          monthly_tuition_fee: mAmt,
+          admission_fee: aAmt,
+          examination_fee: eAmt,
+          other_charges: oAmt,
         },
         { onConflict: 'class_id,academic_session_id' }
       );
-      if (error) throw error;
-      toast.success('Fee structure saved');
+      setStructures((prev) => {
+        const exists = prev.some((s) => s.class_id === cid && s.academic_session_id === rateSessionId);
+        const nextRow: FeeStructure = {
+          id: prev.find((s) => s.class_id === cid && s.academic_session_id === rateSessionId)?.id || `fs-${cid}`,
+          class_id: cid,
+          academic_session_id: rateSessionId,
+          monthly_tuition_fee: mAmt,
+          admission_fee: aAmt,
+          examination_fee: eAmt,
+          other_charges: oAmt,
+        };
+        return exists
+          ? prev.map((s) => (s.class_id === cid && s.academic_session_id === rateSessionId ? nextRow : s))
+          : [...prev, nextRow];
+      });
+      toast.success('Class fee structure saved');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to save fee structure');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function openNewCategoryModal() {
+    setEditingCatId(null);
+    setCatName('');
+    setCatType('Other');
+    setCatFreq('Recurring');
+    setCatDiscountable(false);
+    setCatModalOpen(true);
+  }
+
+  function openEditCategoryModal(cat: FeeCategory) {
+    setEditingCatId(cat.id);
+    setCatName(cat.name);
+    setCatType(cat.fee_type);
+    setCatFreq(cat.frequency);
+    setCatDiscountable(cat.is_discountable);
+    setCatModalOpen(true);
+  }
+
+  async function saveCategory(e: React.FormEvent) {
+    e.preventDefault();
+    const cleanName = catName.trim();
+    if (!cleanName) return;
+    setSaving(true);
+    try {
+      if (editingCatId) {
+        const { data, error } = await supabase
+          .from('fee_categories')
+          .update({
+            name: cleanName,
+            fee_type: catType,
+            frequency: catFreq,
+            is_discountable: catDiscountable,
+          })
+          .eq('id', editingCatId)
+          .select('*')
+          .single();
+        if (error) throw error;
+        setCategories((prev) => prev.map((c) => (c.id === editingCatId ? (data as FeeCategory) : c)));
+        toast.success(`Fee category "${cleanName}" updated`);
+      } else {
+        const slugBase = cleanName.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'fee_cat';
+        const code = `${slugBase}_${Date.now().toString().slice(-4)}`;
+        const { data, error } = await supabase
+          .from('fee_categories')
+          .insert({
+            name: cleanName,
+            code,
+            fee_type: catType,
+            frequency: catFreq,
+            is_discountable: catDiscountable,
+            is_active: true,
+            sort_order: categories.length + 1,
+          })
+          .select('*')
+          .single();
+        if (error) throw error;
+        const created = data as FeeCategory;
+        setCategories((prev) => [...prev, created]);
+        toast.success(`Added fee category "${cleanName}"`);
+      }
+      setCatModalOpen(false);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to save fee category');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function toggleCategoryActive(cat: FeeCategory) {
+    setSaving(true);
+    try {
+      const { error } = await supabase
+        .from('fee_categories')
+        .update({ is_active: !cat.is_active })
+        .eq('id', cat.id);
+      if (error) throw error;
+      setCategories((prev) => prev.map((c) => (c.id === cat.id ? { ...c, is_active: !c.is_active } : c)));
+      toast.success(`${cat.name} ${!cat.is_active ? 'enabled' : 'disabled'}`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to update category status');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function deleteCategory(cat: FeeCategory) {
+    const usedInInvoices = invoices.some(
+      (inv) => Array.isArray(inv.line_items) && inv.line_items.some((li) => li.category_id === cat.id || li.code === cat.code)
+    );
+    const hasConfiguredRates = rates.some((r) => r.fee_category_id === cat.id && Number(r.amount) > 0);
+    if (usedInInvoices || hasConfiguredRates) {
+      toast.error(
+        `Cannot delete "${cat.name}" because it has existing rates or financial invoices. Disable it instead to keep history intact.`
+      );
+      return;
+    }
+    if (!window.confirm(`Delete unused fee category "${cat.name}"?`)) return;
+    setSaving(true);
+    try {
+      await supabase.from('class_fee_rates').delete().eq('fee_category_id', cat.id);
+      const { error } = await supabase.from('fee_categories').delete().eq('id', cat.id);
+      if (error) throw error;
+      setCategories((prev) => prev.filter((c) => c.id !== cat.id));
+      setRates((prev) => prev.filter((r) => r.fee_category_id !== cat.id));
+      setGenSelectedCategoryIds((prev) => prev.filter((id) => id !== cat.id));
+      toast.success(`Deleted fee category "${cat.name}"`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to delete fee category');
     } finally {
       setSaving(false);
     }
@@ -392,7 +653,7 @@ export function FeesClient({
         .order('created_at', { ascending: false }),
       supabase
         .from('fee_payments')
-        .select('*, students(student_code, full_name), fee_invoices(invoice_number, invoice_title, billing_month_bs, billing_year_bs, total_amount, discount_amount, scholarship_label, tuition_amount, admission_amount, exam_amount, other_amount, custom_charge_label, custom_charge_amount, advance_applied, balance_amount)')
+        .select('*, students(student_code, full_name), fee_invoices(invoice_number, invoice_title, billing_month_bs, billing_year_bs, total_amount, discount_amount, scholarship_label, tuition_amount, admission_amount, exam_amount, other_amount, custom_charge_label, custom_charge_amount, line_items, advance_applied, balance_amount)')
         .order('created_at', { ascending: false }),
     ]);
 
@@ -409,6 +670,7 @@ export function FeesClient({
           student_code: st?.student_code || '',
           class_id: i.class_id,
           class_name: cl?.name || '',
+          academic_session_id: i.academic_session_id,
           billing_month_bs: i.billing_month_bs,
           billing_year_bs: i.billing_year_bs,
           due_date: i.due_date,
@@ -419,6 +681,7 @@ export function FeesClient({
           other_amount: Number(i.other_amount),
           custom_charge_label: i.custom_charge_label || null,
           custom_charge_amount: Number(i.custom_charge_amount || 0),
+          line_items: Array.isArray(i.line_items) ? (i.line_items as InvoiceLineItem[]) : [],
           advance_applied: Number(i.advance_applied || 0),
           discount_amount: Number(i.discount_amount),
           scholarship_label: i.scholarship_label || null,
@@ -448,6 +711,7 @@ export function FeesClient({
           other_amount?: number;
           custom_charge_label?: string | null;
           custom_charge_amount?: number;
+          line_items?: InvoiceLineItem[];
           advance_applied?: number;
           balance_amount?: number;
         } | null;
@@ -467,6 +731,7 @@ export function FeesClient({
           other_amount: Number(inv?.other_amount || 0),
           custom_charge_label: inv?.custom_charge_label || null,
           custom_charge_amount: Number(inv?.custom_charge_amount || 0),
+          line_items: Array.isArray(inv?.line_items) ? inv!.line_items : [],
           invoice_advance_applied: Number(inv?.advance_applied || 0),
           discount_amount: Number(inv?.discount_amount || 0),
           scholarship_label: inv?.scholarship_label || null,
@@ -516,6 +781,8 @@ export function FeesClient({
   function openBulkGenerateTab() {
     setGenTitleEdited(false);
     setGenTitle(`Monthly Fee — ${getBSMonthName(genMonthBs)} ${genYearBs} BS`);
+    setGenStep(1);
+    setGenResultSummary(null);
     setGenMode('bulk');
     setTab('generate');
   }
@@ -836,11 +1103,16 @@ export function FeesClient({
     }
   }
 
-  // Live Bulk Preview + Per-Class Breakdown Table (Matches Panel 4 Mockup!)
+  // Pure Client-Side 3-Step Student-Wise Preview Computation (zero DB writes)
   const bulkPreview = useMemo(() => {
-    const classFiltered = students.filter((s) => genClassId === 'ALL' || s.class_id === genClassId);
-    const unassignedCount = classFiltered.filter((s) => !s.class_id).length;
-    const enrolledStudents = classFiltered.filter((s) => Boolean(s.class_id));
+    const activeCats = categories.filter((c) => c.is_active && genSelectedCategoryIds.includes(c.id));
+    const classFiltered = students.filter(
+      (s) => s.class_id && genSelectedClassIds.includes(s.class_id)
+    );
+    const scopeFiltered =
+      genStudentScope === 'specific'
+        ? classFiltered.filter((s) => genPickedStudentIds.includes(s.id))
+        : classFiltered;
 
     const alreadyBilledStudentIds = new Set(
       invoices
@@ -848,257 +1120,228 @@ export function FeesClient({
         .map((inv) => inv.student_id)
     );
 
+    const customLabel = genCustomLabel.trim() || 'Custom Adjustment';
+    const customAmt = Math.max(0, Number(genCustomAmount) || 0);
+    const fallbackAmt = Math.max(0, Number(fallbackMonthlyFee) || 0);
+
     let alreadyBilledCount = 0;
-    let readyCount = 0;
-    let zeroFeeCount = 0;
-    let advanceStudentsCount = 0;
-    let advanceAutoAppliedTotal = 0;
     const missingMap = new Map<string, { name: string; count: number }>();
 
-    const classBreakdownMap = new Map<
-      string,
-      { classId: string; className: string; studentCount: number; grossSum: number; discountSum: number; netSum: number }
-    >();
-
-    for (const c of classes) {
-      if (genClassId === 'ALL' || genClassId === c.id) {
-        classBreakdownMap.set(c.id, {
-          classId: c.id,
-          className: c.name,
-          studentCount: 0,
-          grossSum: 0,
-          discountSum: 0,
-          netSum: 0,
-        });
-      }
+    interface StudentPreviewRow {
+      student: BillingStudent;
+      items: InvoiceLineItem[];
+      monthlyAmt: number;
+      admissionAmt: number;
+      examAmt: number;
+      otherAmt: number;
+      gross: number;
+      scholarshipLabel: string | null;
+      discountAmount: number;
+      netTotal: number;
+      advanceAvailable: number;
+      advanceApplied: number;
+      finalPayable: number;
     }
 
-    for (const st of enrolledStudents) {
+    const previewRows: StudentPreviewRow[] = [];
+
+    for (const st of scopeFiltered) {
+      if (genRemovedStudentIds.includes(st.id)) continue;
       if (genSkipExisting && alreadyBilledStudentIds.has(st.id)) {
         alreadyBilledCount++;
         continue;
       }
-      const fs =
-        structures.find((s) => s.class_id === st.class_id) || {
-          monthly_tuition_fee: 0,
-          admission_fee: 0,
-          examination_fee: 0,
-          other_charges: 0,
-        };
-      const structTuition = Number(fs.monthly_tuition_fee || 0);
-      const tuition = includeTuition
-        ? structTuition > 0
-          ? structTuition
-          : Math.max(0, Number(fallbackTuition) || 0)
-        : 0;
-      const exam = includeExam
-        ? Number(genExamOverride) > 0
-          ? Number(genExamOverride)
-          : Number(fs.examination_fee || 0)
-        : 0;
-      const admission = includeAdmission ? Number(fs.admission_fee || 0) : 0;
-      const other = includeOther ? Number(fs.other_charges || 0) : 0;
-      const customAmt = Math.max(0, Number(genCustomAmount) || 0);
-      const gross = tuition + exam + admission + other + customAmt;
 
-      if (includeTuition && structTuition <= 0 && (Number(fallbackTuition) || 0) <= 0) {
-        const cur = missingMap.get(st.class_id!) || { name: st.class_name, count: 0 };
-        cur.count++;
-        missingMap.set(st.class_id!, cur);
-      }
+      const items: InvoiceLineItem[] = [];
+      let monthlyAmt = 0;
+      let admissionAmt = 0;
+      let examAmt = 0;
+      let otherAmt = 0;
+      let discountBase = 0;
 
-      const { discountAmount } = genApplyDiscount
-        ? computeStudentDiscount(st, tuition, gross)
-        : { discountAmount: 0 };
-      const total = Math.max(0, gross - discountAmount);
-
-      const bucket = classBreakdownMap.get(st.class_id!) || {
-        classId: st.class_id!,
-        className: st.class_name,
-        studentCount: 0,
-        grossSum: 0,
-        discountSum: 0,
-        netSum: 0,
-      };
-      bucket.studentCount++;
-      bucket.grossSum += gross;
-      bucket.discountSum += discountAmount;
-      bucket.netSum += total;
-      classBreakdownMap.set(st.class_id!, bucket);
-
-      if (gross > 0) {
-        readyCount++;
-        if (genApplyAdvance) {
-          const avail = studentAdvanceMap.get(st.id)?.available || 0;
-          const autoAdv = Math.min(avail, total);
-          if (autoAdv > 0) {
-            advanceStudentsCount++;
-            advanceAutoAppliedTotal += autoAdv;
-          }
+      for (const cat of activeCats) {
+        if (!isRateEnabled(genSessionId, st.class_id!, cat.id)) continue;
+        let amt = getRateAmount(genSessionId, st.class_id!, cat);
+        if (cat.fee_type === 'Monthly' && amt <= 0 && fallbackAmt > 0) {
+          amt = fallbackAmt;
         }
-      } else {
-        zeroFeeCount++;
+        if (amt <= 0) {
+          if (cat.fee_type === 'Monthly') {
+            const cur = missingMap.get(st.class_id!) || { name: st.class_name, count: 0 };
+            cur.count++;
+            missingMap.set(st.class_id!, cur);
+          }
+          continue;
+        }
+        items.push({
+          category_id: cat.id,
+          code: cat.code,
+          name: cat.name,
+          fee_type: cat.fee_type,
+          amount: amt,
+        });
+        if (cat.fee_type === 'Monthly') monthlyAmt += amt;
+        else if (cat.fee_type === 'Admission') admissionAmt += amt;
+        else if (cat.fee_type === 'Examination') examAmt += amt;
+        else otherAmt += amt;
+
+        if (cat.is_discountable) discountBase += amt;
       }
+
+      if (customAmt > 0) {
+        items.push({
+          category_id: null,
+          code: 'custom_adjustment',
+          name: customLabel,
+          fee_type: 'Other',
+          amount: customAmt,
+        });
+      }
+
+      const gross = items.reduce((s, x) => s + x.amount, 0);
+      if (gross <= 0) continue;
+
+      const { discountAmount, label } = genApplyDiscount
+        ? computeStudentDiscount(st, discountBase > 0 ? discountBase : gross, gross)
+        : { discountAmount: 0, label: null };
+      const netTotal = Math.max(0, gross - discountAmount);
+      const availAdv = studentAdvanceMap.get(st.id)?.available || 0;
+      const advApplied = genApplyAdvance ? Math.min(availAdv, netTotal) : 0;
+      const finalPayable = Math.max(0, netTotal - advApplied);
+
+      previewRows.push({
+        student: st,
+        items,
+        monthlyAmt,
+        admissionAmt,
+        examAmt,
+        otherAmt,
+        gross,
+        scholarshipLabel: label,
+        discountAmount,
+        netTotal,
+        advanceAvailable: availAdv,
+        advanceApplied: advApplied,
+        finalPayable,
+      });
     }
 
+    const selectedRows = previewRows.filter((r) => !genDeselectedStudentIds.includes(r.student.id));
+    const totalGross = selectedRows.reduce((s, r) => s + r.gross, 0);
+    const totalDiscount = selectedRows.reduce((s, r) => s + r.discountAmount, 0);
+    const totalNet = selectedRows.reduce((s, r) => s + r.netTotal, 0);
+    const totalAdvanceApplied = selectedRows.reduce((s, r) => s + r.advanceApplied, 0);
+    const totalPayable = selectedRows.reduce((s, r) => s + r.finalPayable, 0);
+
     return {
-      totalMatching: classFiltered.length,
-      enrolledCount: enrolledStudents.length,
-      unassignedCount,
       alreadyBilledStudentIds,
       alreadyBilledCount,
-      readyCount,
-      zeroFeeCount,
-      advanceStudentsCount,
-      advanceAutoAppliedTotal,
+      previewRows,
+      selectedRows,
+      selectedCount: selectedRows.length,
+      totalGross,
+      totalDiscount,
+      totalNet,
+      totalAdvanceApplied,
+      totalPayable,
       missingStructureClasses: Array.from(missingMap.values()),
-      classBreakdown: Array.from(classBreakdownMap.values()),
     };
   }, [
-    classes,
+    categories,
+    genSelectedCategoryIds,
     students,
-    genClassId,
+    genSelectedClassIds,
+    genStudentScope,
+    genPickedStudentIds,
     invoices,
     genYearBs,
     genMonthBs,
-    genSkipExisting,
-    structures,
-    includeTuition,
-    fallbackTuition,
-    includeExam,
-    genExamOverride,
-    includeAdmission,
-    includeOther,
+    genCustomLabel,
     genCustomAmount,
+    fallbackMonthlyFee,
+    genRemovedStudentIds,
+    genSkipExisting,
+    genSessionId,
+    rates,
+    structures,
     genApplyDiscount,
     genApplyAdvance,
     studentAdvanceMap,
+    genDeselectedStudentIds,
   ]);
 
-  async function generateMonthlyInvoices(e: React.FormEvent) {
-    e.preventDefault();
-    if (!currentSession) return;
-
-    const targetStudents = students.filter(
-      (s) => s.class_id && (genClassId === 'ALL' || s.class_id === genClassId)
-    );
-
-    if (targetStudents.length === 0) {
-      toast.error('No enrolled students found for the selected class');
+  async function confirmGenerateMonthlyInvoices() {
+    if (!genSessionId) return;
+    if (bulkPreview.selectedRows.length === 0) {
+      toast.error('Select at least one student to generate bills');
       return;
     }
 
     const effectiveTitle =
       genTitle.trim() || `Monthly Fee — ${getBSMonthName(genMonthBs)} ${genYearBs} BS`;
-    const customLabel = genCustomLabel.trim() || 'Custom Charge';
+    const customLabel = genCustomLabel.trim() || 'Custom Adjustment';
     const customAmt = Math.max(0, Number(genCustomAmount) || 0);
     const batchSuffix = Date.now().toString().slice(-4);
-
-    const remainingAdvMap = new Map<string, number>();
-    for (const st of targetStudents) {
-      remainingAdvMap.set(st.id, studentAdvanceMap.get(st.id)?.available || 0);
-    }
+    const sessionName = sessions.find((s) => s.id === genSessionId)?.name || `${genYearBs} BS`;
 
     setSaving(true);
     try {
-      const rows = [];
-      let skippedExisting = 0;
-      let skippedZero = 0;
       let advSettledCount = 0;
-
-      for (let i = 0; i < targetStudents.length; i++) {
-        const st = targetStudents[i];
-        if (genSkipExisting && bulkPreview.alreadyBilledStudentIds.has(st.id)) {
-          skippedExisting++;
-          continue;
-        }
-
-        const fs = getStructureForClass(st.class_id!);
-        const structTuition = Number(fs.monthly_tuition_fee || 0);
-        const tuition = includeTuition
-          ? structTuition > 0
-            ? structTuition
-            : Math.max(0, Number(fallbackTuition) || 0)
-          : 0;
-        const exam = includeExam
-          ? Number(genExamOverride) > 0
-            ? Number(genExamOverride)
-            : Number(fs.examination_fee || 0)
-          : 0;
-        const admission = includeAdmission ? Number(fs.admission_fee || 0) : 0;
-        const other = includeOther ? Number(fs.other_charges || 0) : 0;
-        const gross = tuition + exam + admission + other + customAmt;
-
-        if (gross <= 0) {
-          skippedZero++;
-          continue;
-        }
-
-        const { discountAmount, label } = genApplyDiscount
-          ? computeStudentDiscount(st, tuition, gross)
-          : { discountAmount: 0, label: null };
-        const total = Math.max(0, gross - discountAmount);
-
-        const availAdv = remainingAdvMap.get(st.id) || 0;
-        const advApplied = genApplyAdvance ? Math.min(availAdv, total) : 0;
-        if (advApplied > 0) {
-          remainingAdvMap.set(st.id, availAdv - advApplied);
-          advSettledCount++;
-        }
-
+      const rows = bulkPreview.selectedRows.map((row, i) => {
+        if (row.advanceApplied > 0) advSettledCount++;
         const status =
-          total === 0 || advApplied >= total ? 'Paid' : advApplied > 0 ? 'Partial' : 'Unpaid';
-
-        rows.push({
-          invoice_number: `INV-${genYearBs}-${String(genMonthBs).padStart(2, '0')}-${String(i + 1).padStart(3, '0')}-${st.id.slice(0, 4).toUpperCase()}-${batchSuffix}`,
+          row.netTotal === 0 || row.advanceApplied >= row.netTotal
+            ? 'Paid'
+            : row.advanceApplied > 0
+              ? 'Partial'
+              : 'Unpaid';
+        return {
+          invoice_number: `INV-${genYearBs}-${String(genMonthBs).padStart(2, '0')}-${String(i + 1).padStart(3, '0')}-${row.student.id.slice(0, 4).toUpperCase()}-${batchSuffix}`,
           invoice_title: effectiveTitle,
-          student_id: st.id,
-          class_id: st.class_id!,
-          academic_session_id: currentSession.id,
+          student_id: row.student.id,
+          class_id: row.student.class_id!,
+          academic_session_id: genSessionId,
           billing_month_bs: genMonthBs,
           billing_year_bs: genYearBs,
           due_date: genDueDate,
-          tuition_amount: tuition,
-          admission_amount: admission,
-          exam_amount: exam,
-          other_amount: other,
+          tuition_amount: row.monthlyAmt,
+          admission_amount: row.admissionAmt,
+          exam_amount: row.examAmt,
+          other_amount: row.otherAmt,
           custom_charge_label: customAmt > 0 ? customLabel : null,
           custom_charge_amount: customAmt,
-          advance_applied: advApplied,
-          discount_amount: discountAmount,
-          scholarship_label: label,
-          total_amount: total,
-          paid_amount: advApplied,
+          line_items: row.items,
+          advance_applied: row.advanceApplied,
+          discount_amount: row.discountAmount,
+          scholarship_label: row.scholarshipLabel,
+          total_amount: row.netTotal,
+          paid_amount: row.advanceApplied,
           status,
-        });
-      }
-
-      if (rows.length === 0) {
-        if (skippedExisting > 0 && skippedZero === 0) {
-          toast.error(
-            `All ${skippedExisting} student(s) already have a bill for ${getBSMonthName(genMonthBs)} ${genYearBs} BS. Uncheck "Skip already billed" to generate an additional bill.`
-          );
-        } else {
-          toast.error('No bills generated: configure Fee Structures or enter a Fallback Tuition / Custom Charge above 0.');
-        }
-        return;
-      }
+        };
+      });
 
       const { error } = await supabase.from('fee_invoices').insert(rows);
-
       if (error) throw error;
+
       const notes = [
-        advSettledCount > 0 ? `${advSettledCount} settled via advance` : '',
-        skippedExisting > 0 ? `${skippedExisting} already billed skipped` : '',
-        skippedZero > 0 ? `${skippedZero} missing fee structure skipped` : '',
+        advSettledCount > 0 ? `${advSettledCount} settled via parent advance` : '',
+        bulkPreview.alreadyBilledCount > 0 ? `${bulkPreview.alreadyBilledCount} already billed skipped` : '',
       ].filter(Boolean);
-      toast.success(
-        `Generated ${rows.length} bill(s) for "${effectiveTitle}"${
-          notes.length > 0 ? ` (${notes.join(', ')})` : ''
-        }`
-      );
+
+      setConfirmGenOpen(false);
+      setGenResultSummary({
+        count: rows.length,
+        total: bulkPreview.totalNet,
+        title: effectiveTitle,
+        monthLabel: `${getBSMonthName(genMonthBs)} ${genYearBs} BS`,
+        sessionName,
+        notes,
+      });
+      setGenRemovedStudentIds([]);
+      setGenDeselectedStudentIds([]);
+      setGenStep(1);
+      toast.success(`Generated ${rows.length} bill(s) for "${effectiveTitle}"`);
       await reloadInvoicesAndPayments();
-      setTab('invoices');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to generate bills');
     } finally {
@@ -1235,6 +1478,7 @@ export function FeesClient({
           other_amount: invSnapshot.other_amount,
           custom_charge_label: invSnapshot.custom_charge_label,
           custom_charge_amount: invSnapshot.custom_charge_amount,
+          line_items: invSnapshot.line_items,
           invoice_advance_applied: newAdvanceApplied,
           excess_advance_credited: excessAsAdvance,
           discount_amount: updatedDiscount,
@@ -1577,24 +1821,24 @@ export function FeesClient({
       {/* Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-start gap-3">
-          <div className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#18294a] text-[#fffdf8] dark:bg-[#233963]">
+          <div className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] bg-[#123778] text-white dark:bg-[#4F8CFF] dark:text-[#0F172A]">
             <Wallet className="h-5 w-5" />
           </div>
           <div>
-            <h1 className="font-display text-2xl font-semibold tracking-tight text-[#18294a] dark:text-[#f4efe4]">
+            <h1 className="text-2xl font-bold tracking-tight text-[var(--text-primary)]">
               Fees &amp; Billing
             </h1>
-            <p className="text-sm text-[#4e5a70] dark:text-[#a8b3c7]">
-              Student ledgers, scholarships, parent advance payments, and printable fee receipts
+            <p className="text-sm text-[var(--text-secondary)]">
+              Configurable fee structures, monthly fee bill preview, student ledgers, and quarter-A4 receipts
             </p>
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button variant="indigo" onClick={() => openAdvanceModal()}>
-            <Coins className="h-4 w-4 text-[#e7c986]" />
+          <Button variant="secondary" onClick={() => openAdvanceModal()}>
+            <Coins className="h-4 w-4" />
             Add Advance
           </Button>
-          <Button variant="secondary" onClick={() => openSingleBillModal(undefined, false)}>
+          <Button variant="outline" onClick={() => openSingleBillModal(undefined, false)}>
             <FilePlus2 className="h-4 w-4" />
             Single Bill
           </Button>
@@ -1605,32 +1849,32 @@ export function FeesClient({
         </div>
       </div>
 
-      {/* Lokta Financial Summary Strip */}
+      {/* Financial Summary Strip */}
       <div className="grid grid-cols-2 gap-3.5 lg:grid-cols-5">
-        <div className="rounded-xl border border-[#ddd4c2] bg-[#fffdf8] p-4 shadow-sheet dark:border-[#2a3a59] dark:bg-[#152036]">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-[#4e5a70] dark:text-[#a8b3c7]">Total Billed</p>
-          <p className="font-display mt-1 text-xl font-semibold tabular-nums text-[#18294a] dark:text-[#f4efe4]">{formatNPR(totalBilled, currency)}</p>
+        <div className="rounded-[12px] border border-[var(--border)] bg-[var(--surface)] p-4 shadow-[var(--shadow-sm)]">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">Total Billed</p>
+          <p className="mt-1 text-xl font-bold tabular-nums text-[var(--text-primary)]">{formatNPR(totalBilled, currency)}</p>
         </div>
-        <div className="rounded-xl border border-[#e6cb8e] bg-[#fbf6ea] p-4 shadow-sheet dark:border-[#6e4b10] dark:bg-[#2a1f0a]">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-[#8a4f06] dark:text-[#fcd34d]">Scholarships Given</p>
-          <p className="font-display mt-1 text-xl font-semibold tabular-nums text-[#8a4f06] dark:text-[#fcd34d]">{formatNPR(totalDiscounts, currency)}</p>
+        <div className="rounded-[12px] border border-[var(--border)] bg-[var(--surface)] p-4 shadow-[var(--shadow-sm)]">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">Scholarships Given</p>
+          <p className="mt-1 text-xl font-bold tabular-nums text-amber-600 dark:text-[#FBBF24]">{formatNPR(totalDiscounts, currency)}</p>
         </div>
-        <div className="rounded-xl border border-[#b7dfc9] bg-[#eef7f2] p-4 shadow-sheet dark:border-[#1f5c44] dark:bg-[#102b20]">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-[#185c45] dark:text-[#6ee7b7]">Total Collected</p>
-          <p className="font-display mt-1 text-xl font-semibold tabular-nums text-[#1f7a5c] dark:text-[#6ee7b7]">{formatNPR(totalCollected, currency)}</p>
+        <div className="rounded-[12px] border border-[var(--border)] bg-[var(--surface)] p-4 shadow-[var(--shadow-sm)]">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">Total Collected</p>
+          <p className="mt-1 text-xl font-bold tabular-nums text-emerald-600 dark:text-[#4ADE80]">{formatNPR(totalCollected, currency)}</p>
         </div>
-        <div className="rounded-xl border border-[#b2deda] bg-[#ebf7f6] p-4 shadow-sheet dark:border-[#1c5e58] dark:bg-[#0e2d2b]">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-[#0d5d56] dark:text-[#5eead4]">Advance Held</p>
-          <p className="font-display mt-1 text-xl font-semibold tabular-nums text-[#0f766e] dark:text-[#5eead4]">{formatNPR(totalAdvanceHeld, currency)}</p>
+        <div className="rounded-[12px] border border-[var(--border)] bg-[var(--surface)] p-4 shadow-[var(--shadow-sm)]">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">Advance Held</p>
+          <p className="mt-1 text-xl font-bold tabular-nums text-teal-600 dark:text-teal-300">{formatNPR(totalAdvanceHeld, currency)}</p>
         </div>
-        <div className="col-span-2 rounded-xl border border-[#e8beb5] bg-[#fcf0ed] p-4 shadow-sheet lg:col-span-1 dark:border-[#6e291d] dark:bg-[#2f1410]">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-[#942e1b] dark:text-[#fca5a5]">Outstanding Dues</p>
-          <p className="font-display mt-1 text-xl font-semibold tabular-nums text-[#b84a32] dark:text-[#fca5a5]">{formatNPR(totalOutstanding, currency)}</p>
+        <div className="col-span-2 rounded-[12px] border border-[var(--border)] bg-[var(--surface)] p-4 shadow-[var(--shadow-sm)] lg:col-span-1">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">Outstanding Dues</p>
+          <p className="mt-1 text-xl font-bold tabular-nums text-red-600 dark:text-[#F87171]">{formatNPR(totalOutstanding, currency)}</p>
         </div>
       </div>
 
       {/* Clean Underline Navigation Tabs */}
-      <div className="flex flex-wrap gap-1 border-b border-[#ddd4c2] dark:border-[#2a3a59]">
+      <div className="flex flex-wrap gap-1 border-b border-[var(--border)]">
         {(
           [
             ['ledger', 'Student Ledger', BookOpenCheck],
@@ -1646,10 +1890,10 @@ export function FeesClient({
               key={key}
               type="button"
               onClick={() => setTab(key)}
-              className={`flex items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-bold transition cursor-pointer ${
+              className={`flex items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-semibold transition cursor-pointer ${
                 active
-                  ? 'border-[#b84a32] text-[#b84a32] dark:border-[#fca5a5] dark:text-[#fca5a5]'
-                  : 'border-transparent text-[#4e5a70] hover:text-[#18294a] dark:text-[#a8b3c7] dark:hover:text-[#f4efe4]'
+                  ? 'border-[#2459C5] text-[#2459C5] dark:border-[#4F8CFF] dark:text-[#4F8CFF]'
+                  : 'border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
               <Icon className="h-4 w-4" />
@@ -1664,9 +1908,9 @@ export function FeesClient({
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
           {/* Left Pane: Student Accounts Directory */}
           <Card className="flex flex-col overflow-hidden lg:col-span-4 lg:max-h-[780px]">
-            <div className="space-y-3 border-b border-[#ddd4c2] p-4 dark:border-[#2a3a59]">
+            <div className="space-y-3 border-b border-[var(--border)] p-4">
               <div className="flex items-center justify-between gap-2">
-                <h3 className="font-display text-sm font-semibold tracking-tight text-[#18294a] dark:text-[#f4efe4]">
+                <h3 className="text-sm font-semibold tracking-tight text-[var(--text-primary)]">
                   Student Accounts
                 </h3>
                 <div className="flex items-center gap-1">
@@ -1675,8 +1919,8 @@ export function FeesClient({
                     onClick={() => setLedgerAdvanceOnly((v) => !v)}
                     className={`rounded-full px-2 py-0.5 text-[10px] font-bold transition cursor-pointer ${
                       ledgerAdvanceOnly
-                        ? 'bg-[#0f766e] text-[#fffdf8]'
-                        : 'bg-[#efe9db] text-[#4e5a70] hover:bg-[#e5dcc9] dark:bg-[#1c2a45] dark:text-[#a8b3c7]'
+                        ? 'bg-[#0F766E] text-white'
+                        : 'bg-[var(--surface-muted)] text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]'
                     }`}
                   >
                     {ledgerAdvanceOnly ? 'Advance ✓' : 'Advance'}
@@ -1686,8 +1930,8 @@ export function FeesClient({
                     onClick={() => setLedgerDueOnly((v) => !v)}
                     className={`rounded-full px-2 py-0.5 text-[10px] font-bold transition cursor-pointer ${
                       ledgerDueOnly
-                        ? 'bg-[#b84a32] text-[#fffdf8]'
-                        : 'bg-[#efe9db] text-[#4e5a70] hover:bg-[#e5dcc9] dark:bg-[#1c2a45] dark:text-[#a8b3c7]'
+                        ? 'bg-[#DC2626] text-white'
+                        : 'bg-[var(--surface-muted)] text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]'
                     }`}
                   >
                     {ledgerDueOnly ? 'Due ✓' : 'Due'}
@@ -1695,7 +1939,7 @@ export function FeesClient({
                 </div>
               </div>
               <div className="relative">
-                <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[#68738a]" />
+                <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[var(--text-secondary)]" />
                 <Input
                   value={ledgerSearch}
                   onChange={(e) => setLedgerSearch(e.target.value)}
@@ -1709,8 +1953,8 @@ export function FeesClient({
                   onClick={() => setLedgerClassFilter('ALL')}
                   className={`rounded-lg px-2 py-1 text-[11px] font-bold cursor-pointer ${
                     ledgerClassFilter === 'ALL'
-                      ? 'bg-[#18294a] text-[#fffdf8]'
-                      : 'bg-[#efe9db] text-[#4e5a70] hover:bg-[#e5dcc9] dark:bg-[#1c2a45] dark:text-[#a8b3c7]'
+                      ? 'bg-[#2459C5] text-white dark:bg-[#4F8CFF] dark:text-[#111827]'
+                      : 'bg-[var(--surface-muted)] text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]'
                   }`}
                 >
                   All
@@ -1722,8 +1966,8 @@ export function FeesClient({
                     onClick={() => setLedgerClassFilter(c.id)}
                     className={`rounded-lg px-2 py-1 text-[11px] font-bold cursor-pointer ${
                       ledgerClassFilter === c.id
-                        ? 'bg-[#18294a] text-[#fffdf8]'
-                        : 'bg-[#efe9db] text-[#4e5a70] hover:bg-[#e5dcc9] dark:bg-[#1c2a45] dark:text-[#a8b3c7]'
+                        ? 'bg-[#2459C5] text-white dark:bg-[#4F8CFF] dark:text-[#111827]'
+                        : 'bg-[var(--surface-muted)] text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]'
                     }`}
                   >
                     {c.short_code}
@@ -1732,7 +1976,7 @@ export function FeesClient({
               </div>
             </div>
 
-            <div className="flex-1 divide-y divide-[#ddd4c2] overflow-y-auto dark:divide-[#2a3a59]">
+            <div className="flex-1 divide-y divide-[var(--border)] overflow-y-auto">
               {ledgerStudentsFiltered.length === 0 ? (
                 <div className="p-8 text-center text-xs text-slate-400">
                   No students match your filters.
@@ -1749,15 +1993,15 @@ export function FeesClient({
                       onClick={() => setLedgerStudentId(s.id)}
                       className={`flex w-full items-center justify-between gap-2 px-4 py-3 text-left transition cursor-pointer ${
                         active
-                          ? 'bg-[#fae6e1]/60 ring-1 ring-inset ring-[#b84a32]/50 dark:bg-[#3b1812]/60 dark:ring-[#c8563d]/50'
-                          : 'hover:bg-[#fbf8f1] dark:hover:bg-[#1c2a45]/60'
+                          ? 'bg-[#EFF6FF] ring-1 ring-inset ring-[#2459C5]/40 dark:bg-[#1E3A5F]/40 dark:ring-[#4F8CFF]/50'
+                          : 'hover:bg-[var(--surface-hover)]'
                       }`}
                     >
                       <div className="min-w-0">
-                        <p className="truncate text-sm font-bold text-[#18294a] dark:text-[#f4efe4]">
+                        <p className="truncate text-sm font-semibold text-[var(--text-primary)]">
                           {s.full_name}
                         </p>
-                        <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-[#4e5a70] dark:text-[#a8b3c7]">
+                        <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--text-secondary)]">
                           <span>{s.class_name}</span>
                           {s.discount_type !== 'None' && s.discount_value > 0 && (
                             <span className="rounded bg-amber-100 px-1.5 py-0.2 text-[10px] font-bold text-amber-800 dark:bg-amber-950 dark:text-amber-300">
@@ -1798,10 +2042,10 @@ export function FeesClient({
             {activeLedgerStudent ? (
               <Card className="p-5 sm:p-6">
                 {/* Ledger Title Row */}
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#ddd4c2] pb-4 dark:border-[#2a3a59]">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-4">
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
-                      <h2 className="font-display text-lg font-semibold text-[#18294a] dark:text-[#f4efe4] sm:text-xl">
+                      <h2 className="text-lg font-semibold text-[var(--text-primary)] sm:text-xl">
                         Student Ledger — {activeLedgerStudent.full_name}
                       </h2>
                       <Badge>{activeLedgerStudent.class_name}</Badge>
@@ -1856,31 +2100,31 @@ export function FeesClient({
                   </div>
                 </div>
 
-                {/* Lokta Summary Cards + Payment Actions Rail */}
+                {/* Summary Cards + Payment Actions Rail */}
                 <div className="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-12">
                   <div className="space-y-3 xl:col-span-8">
                     <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                      <div className="rounded-xl border border-[#ddd4c2] bg-[#fbf8f1] p-3.5 dark:border-[#2a3a59] dark:bg-[#101a2e]">
-                        <p className="text-[11px] font-bold text-[#4e5a70] dark:text-[#a8b3c7]">Total Billed</p>
-                        <p className="mt-1 text-lg font-bold tabular-nums text-[#18294a] dark:text-[#f4efe4]">
+                      <div className="rounded-lg border border-[var(--border)] bg-[var(--surface-muted)] p-3.5">
+                        <p className="text-[11px] font-semibold text-[var(--text-secondary)]">Total Billed</p>
+                        <p className="mt-1 text-lg font-bold tabular-nums text-[var(--text-primary)]">
                           {formatNPR(ledgerTotals.dr, currency)}
                         </p>
                       </div>
-                      <div className="rounded-xl border border-[#b7dfc9] bg-[#eef7f2] p-3.5 dark:border-[#1f5c44] dark:bg-[#102b20]">
-                        <p className="text-[11px] font-bold text-[#185c45] dark:text-[#6ee7b7]">Total Paid</p>
-                        <p className="mt-1 text-lg font-bold tabular-nums text-[#1f7a5c] dark:text-[#6ee7b7]">
+                      <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 p-3.5 dark:border-emerald-900/50 dark:bg-emerald-950/30">
+                        <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">Total Paid</p>
+                        <p className="mt-1 text-lg font-bold tabular-nums text-emerald-700 dark:text-emerald-400">
                           {formatNPR(ledgerTotals.cr, currency)}
                         </p>
                       </div>
-                      <div className="rounded-xl border border-[#b2deda] bg-[#ebf7f6] p-3.5 dark:border-[#1c5e58] dark:bg-[#0e2d2b]">
-                        <p className="text-[11px] font-bold text-[#0d5d56] dark:text-[#5eead4]">Advance Credit</p>
-                        <p className="mt-1 text-lg font-bold tabular-nums text-[#0f766e] dark:text-[#5eead4]">
+                      <div className="rounded-lg border border-teal-200 bg-teal-50/70 p-3.5 dark:border-teal-900/50 dark:bg-teal-950/30">
+                        <p className="text-[11px] font-semibold text-teal-700 dark:text-teal-300">Advance Credit</p>
+                        <p className="mt-1 text-lg font-bold tabular-nums text-teal-700 dark:text-teal-400">
                           {formatNPR(activeStudentAdvance.available, currency)}
                         </p>
                       </div>
-                      <div className="rounded-xl border border-[#e8beb5] bg-[#fcf0ed] p-3.5 dark:border-[#6e291d] dark:bg-[#2f1410]">
-                        <p className="text-[11px] font-bold text-[#942e1b] dark:text-[#fca5a5]">Outstanding</p>
-                        <p className="mt-1 text-lg font-bold tabular-nums text-[#b84a32] dark:text-[#fca5a5]">
+                      <div className="rounded-lg border border-rose-200 bg-rose-50/70 p-3.5 dark:border-rose-900/50 dark:bg-rose-950/30">
+                        <p className="text-[11px] font-semibold text-rose-700 dark:text-rose-300">Outstanding</p>
+                        <p className="mt-1 text-lg font-bold tabular-nums text-rose-600 dark:text-rose-400">
                           {formatNPR(ledgerTotals.unpaidDues, currency)}
                         </p>
                       </div>
@@ -1902,8 +2146,8 @@ export function FeesClient({
                   </div>
 
                   {/* Payment Actions Rail */}
-                  <div className="rounded-xl border border-[#ddd4c2] bg-[#fbf8f1] p-3.5 dark:border-[#2a3a59] dark:bg-[#101a2e] xl:col-span-4">
-                    <p className="mb-2 text-xs font-bold text-[#18294a] dark:text-[#f4efe4]">Payment Actions</p>
+                  <div className="rounded-lg border border-[var(--border)] bg-[var(--surface-muted)] p-3.5 xl:col-span-4">
+                    <p className="mb-2 text-xs font-semibold text-[var(--text-primary)]">Payment Actions</p>
                     <div className="space-y-2">
                       <Button
                         size="sm"
@@ -1937,7 +2181,7 @@ export function FeesClient({
                         className="w-full"
                         onClick={() => openAdvanceModal(activeLedgerStudent.id)}
                       >
-                        <Coins className="h-3.5 w-3.5 text-[#0f766e]" />
+                        <Coins className="h-3.5 w-3.5 text-[#0F766E]" />
                         Add Advance
                       </Button>
                     </div>
@@ -1945,15 +2189,15 @@ export function FeesClient({
                 </div>
 
                 {/* Transactions | Summary Sub-Tabs */}
-                <div className="mt-5 flex items-center justify-between border-b border-[#ddd4c2] dark:border-[#2a3a59]">
+                <div className="mt-5 flex items-center justify-between border-b border-[var(--border)]">
                   <div className="flex gap-4">
                     <button
                       type="button"
                       onClick={() => setLedgerSubTab('transactions')}
-                      className={`border-b-2 pb-2.5 text-xs font-bold transition cursor-pointer ${
+                      className={`border-b-2 pb-2.5 text-xs font-semibold transition cursor-pointer ${
                         ledgerSubTab === 'transactions'
-                          ? 'border-[#b84a32] text-[#b84a32] dark:text-[#fca5a5]'
-                          : 'border-transparent text-[#4e5a70] hover:text-[#18294a] dark:text-[#a8b3c7]'
+                          ? 'border-[#2459C5] text-[#2459C5] dark:border-[#4F8CFF] dark:text-[#4F8CFF]'
+                          : 'border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                       }`}
                     >
                       Transactions ({ledgerEntries.length})
@@ -1961,10 +2205,10 @@ export function FeesClient({
                     <button
                       type="button"
                       onClick={() => setLedgerSubTab('summary')}
-                      className={`border-b-2 pb-2.5 text-xs font-bold transition cursor-pointer ${
+                      className={`border-b-2 pb-2.5 text-xs font-semibold transition cursor-pointer ${
                         ledgerSubTab === 'summary'
-                          ? 'border-[#b84a32] text-[#b84a32] dark:text-[#fca5a5]'
-                          : 'border-transparent text-[#4e5a70] hover:text-[#18294a] dark:text-[#a8b3c7]'
+                          ? 'border-[#2459C5] text-[#2459C5] dark:border-[#4F8CFF] dark:text-[#4F8CFF]'
+                          : 'border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                       }`}
                     >
                       Summary
@@ -1995,10 +2239,10 @@ export function FeesClient({
                     </div>
                   </div>
                 ) : (
-                  <div className="mt-3 overflow-x-auto rounded-xl border border-[#ddd4c2] dark:border-[#2a3a59]">
+                  <div className="mt-3 overflow-x-auto rounded-lg border border-[var(--border)]">
                     <table className="w-full text-left text-sm">
                       <thead>
-                        <tr className="border-b border-[#ddd4c2] bg-[#efe9db] text-xs font-bold uppercase text-[#18294a] dark:border-[#2a3a59] dark:bg-[#1c2a45] dark:text-[#e6dfd1]">
+                        <tr className="border-b border-[var(--border)] bg-[var(--surface-muted)] text-xs font-semibold uppercase text-[var(--text-secondary)]">
                           {ledgerTable.isVisible('date') && <th className={ledgerTable.cellPadClass}>Date (BS)</th>}
                           {ledgerTable.isVisible('type') && <th className={ledgerTable.cellPadClass}>Type</th>}
                           {ledgerTable.isVisible('ref') && <th className={ledgerTable.cellPadClass}>Ref / ID</th>}
@@ -2011,7 +2255,7 @@ export function FeesClient({
                           {ledgerTable.isVisible('actions') && <th className={`${ledgerTable.cellPadClass} text-right`}>Actions</th>}
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                      <tbody className="divide-y divide-[var(--border)]">
                         {ledgerEntries.length === 0 ? (
                           <tr>
                             <td colSpan={Math.max(1, ledgerTable.visibleCount)} className="px-4 py-12 text-center text-slate-400">
@@ -2020,9 +2264,9 @@ export function FeesClient({
                           </tr>
                         ) : (
                           ledgerEntries.map((entry) => (
-                            <tr key={entry.id} className="hover:bg-[#fbf8f1] dark:hover:bg-[#1c2a45]/50">
+                            <tr key={entry.id} className="hover:bg-[var(--surface-hover)]">
                               {ledgerTable.isVisible('date') && (
-                                <td className={`${ledgerTable.cellPadClass} text-xs font-medium text-[#4e5a70] dark:text-[#a8b3c7]`}>
+                                <td className={`${ledgerTable.cellPadClass} text-xs font-medium text-[var(--text-secondary)]`}>
                                   {adToBs(entry.dateAd).readable} BS
                                 </td>
                               )}
@@ -2031,10 +2275,10 @@ export function FeesClient({
                                   <span
                                     className={`inline-block w-fit rounded-md px-2 py-0.5 text-[10px] font-bold uppercase ${
                                       entry.paymentRef?.payment_type === 'Advance'
-                                        ? 'bg-[#e1f3f1] text-[#0d5d56] dark:bg-[#103835] dark:text-[#5eead4]'
+                                        ? 'bg-teal-100 text-teal-800 dark:bg-teal-950/60 dark:text-teal-300'
                                         : entry.paymentRef
-                                          ? 'bg-[#e4f3ec] text-[#185c45] dark:bg-[#133528] dark:text-[#6ee7b7]'
-                                          : 'bg-[#e8edf6] text-[#18294a] dark:bg-[#1b2c4d] dark:text-[#93c5fd]'
+                                          ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                                          : 'bg-[#EFF6FF] text-[#123778] dark:bg-[#1E3A5F]/50 dark:text-[#93C5FD]'
                                     }`}
                                   >
                                     {entry.paymentRef?.payment_type === 'Advance'
@@ -2105,7 +2349,7 @@ export function FeesClient({
                                           setPrintPayment(entry.paymentRef!);
                                         }}
                                       >
-                                        <Printer className="h-3.5 w-3.5 text-[#18294a] dark:text-[#e6dfd1]" />
+                                        <Printer className="h-3.5 w-3.5 text-[#123778] dark:text-[#4F8CFF]" />
                                       </Button>
                                     )}
                                     {canDeleteBilling && (entry.paymentRef || entry.invoiceRef) && (
@@ -2143,55 +2387,75 @@ export function FeesClient({
         </div>
       )}
 
-      {/* TAB 2: GENERATE BILLS (Step-Based Bulk + Single Generator — Matches Panel 4 Mockup!) */}
+      {/* TAB 2: GENERATE BILLS (3-Step Select Criteria → Student-Wise Preview → Explicit Confirm) */}
       {tab === 'generate' && (
         <Card className="p-5 sm:p-6">
-          {/* Header + 1 Select → 2 Review → 3 Confirm Stepper */}
-          <div className="flex flex-col gap-4 border-b border-slate-100 pb-4 dark:border-slate-800 sm:flex-row sm:items-center sm:justify-between">
+          {/* Header + Stepper */}
+          <div className="flex flex-col gap-4 border-b border-[var(--border)] pb-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <h2 className="font-display text-lg font-semibold text-[#18294a] dark:text-[#f4efe4]">
+              <h2 className="text-lg font-semibold text-[var(--text-primary)]">
                 Generate Monthly &amp; Custom Bills
               </h2>
-              <p className="text-xs text-[#4e5a70] dark:text-[#a8b3c7]">
-                Create bills for all classes or an individual student with customizable titles, exam fees, and advance auto-settlement
+              <p className="text-xs text-[var(--text-secondary)]">
+                Preview every student&apos;s fee, scholarship, and discount before confirming bill generation
               </p>
             </div>
 
-            <div className="flex items-center gap-2 text-xs font-bold">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#18294a] px-3 py-1 text-[#fffdf8]">
-                <span>1</span> Select
-              </span>
-              <span className="h-0.5 w-5 bg-[#c5b9a2]" />
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#efe9db] px-3 py-1 text-[#18294a]">
-                <span>2</span> Review
-              </span>
-              <span className="h-0.5 w-5 bg-[#ddd4c2]" />
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#fbf8f1] px-3 py-1 text-[#4e5a70]">
-                <span>3</span> Confirm
-              </span>
-            </div>
+            {genMode === 'bulk' && (
+              <div className="flex items-center gap-2 text-xs font-semibold">
+                <span
+                  className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 ${
+                    genStep === 1
+                      ? 'bg-[#2459C5] text-white dark:bg-[#4F8CFF] dark:text-[#0F172A]'
+                      : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-[#4ADE80]'
+                  }`}
+                >
+                  <span>1</span> Criteria
+                </span>
+                <span className="h-0.5 w-4 bg-[var(--border-strong)]" />
+                <span
+                  className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 ${
+                    genStep === 2
+                      ? 'bg-[#2459C5] text-white dark:bg-[#4F8CFF] dark:text-[#0F172A]'
+                      : 'bg-[var(--surface-muted)] text-[var(--text-secondary)]'
+                  }`}
+                >
+                  <span>2</span> Preview Students
+                </span>
+                <span className="h-0.5 w-4 bg-[var(--border-strong)]" />
+                <span
+                  className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 ${
+                    confirmGenOpen
+                      ? 'bg-[#2459C5] text-white dark:bg-[#4F8CFF] dark:text-[#0F172A]'
+                      : 'bg-[var(--surface-muted)] text-[var(--text-secondary)]'
+                  }`}
+                >
+                  <span>3</span> Confirm
+                </span>
+              </div>
+            )}
           </div>
 
           {/* Bulk Generation | Single Bill Underline Switch */}
-          <div className="mt-4 flex gap-5 border-b border-[#ddd4c2] dark:border-[#2a3a59]">
+          <div className="mt-4 flex gap-5 border-b border-[var(--border)]">
             <button
               type="button"
               onClick={() => setGenMode('bulk')}
-              className={`border-b-2 pb-2.5 text-sm font-bold transition cursor-pointer ${
+              className={`border-b-2 pb-2.5 text-sm font-semibold transition cursor-pointer ${
                 genMode === 'bulk'
-                  ? 'border-[#b84a32] text-[#b84a32] dark:text-[#fca5a5]'
-                  : 'border-transparent text-[#4e5a70] hover:text-[#18294a] dark:text-[#a8b3c7]'
+                  ? 'border-[#2459C5] text-[#2459C5] dark:border-[#4F8CFF] dark:text-[#4F8CFF]'
+                  : 'border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
-              Bulk Generation
+              Bulk Monthly Generation
             </button>
             <button
               type="button"
               onClick={() => setGenMode('single')}
-              className={`border-b-2 pb-2.5 text-sm font-bold transition cursor-pointer ${
+              className={`border-b-2 pb-2.5 text-sm font-semibold transition cursor-pointer ${
                 genMode === 'single'
-                  ? 'border-[#b84a32] text-[#b84a32] dark:text-[#fca5a5]'
-                  : 'border-transparent text-[#4e5a70] hover:text-[#18294a] dark:text-[#a8b3c7]'
+                  ? 'border-[#2459C5] text-[#2459C5] dark:border-[#4F8CFF] dark:text-[#4F8CFF]'
+                  : 'border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
               Single Bill
@@ -2199,262 +2463,553 @@ export function FeesClient({
           </div>
 
           {genMode === 'bulk' ? (
-            <form onSubmit={generateMonthlyInvoices} className="mt-5 grid grid-cols-1 gap-6 lg:grid-cols-12">
-              {/* Left: Select Criteria */}
-              <div className="space-y-4 rounded-xl border border-[#ddd4c2] bg-[#fbf8f1] p-5 dark:border-[#2a3a59] dark:bg-[#101a2e] lg:col-span-5">
-                <h3 className="font-display text-sm font-semibold text-[#18294a] dark:text-[#f4efe4]">Select Criteria</h3>
-
-                <div>
-                  <label className="mb-1 block text-xs font-bold">Bill Title *</label>
-                  <Input
-                    required
-                    value={genTitle}
-                    onChange={(e) => {
-                      setGenTitleEdited(true);
-                      setGenTitle(e.target.value);
-                    }}
-                    placeholder="e.g. Monthly Fee — Baisakh 2083 BS"
-                  />
-                </div>
-
-                <div>
-                  <label className="mb-1 block text-xs font-bold">Class</label>
-                  <Select value={genClassId} onChange={(e) => setGenClassId(e.target.value)}>
-                    <option value="ALL">All Classes ({students.filter((s) => s.class_id).length} students)</option>
-                    {classes.map((c) => (
-                      <option key={c.id} value={c.id}>{c.name}</option>
-                    ))}
-                  </Select>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="mb-1 block text-xs font-bold">BS Month</label>
-                    <Select
-                      value={genMonthBs}
-                      onChange={(e) => {
-                        const m = Number(e.target.value);
-                        setGenMonthBs(m);
-                        if (!genTitleEdited) {
-                          setGenTitle(`Monthly Fee — ${getBSMonthName(m)} ${genYearBs} BS`);
-                        }
-                      }}
-                    >
-                      {BS_MONTHS.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
-                    </Select>
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-bold">BS Year</label>
-                    <Select
-                      value={genYearBs}
-                      onChange={(e) => {
-                        const y = Number(e.target.value);
-                        setGenYearBs(y);
-                        if (!genTitleEdited) {
-                          setGenTitle(`Monthly Fee — ${getBSMonthName(genMonthBs)} ${y} BS`);
-                        }
-                      }}
-                    >
-                      {[2082, 2083, 2084, 2085].map((y) => <option key={y} value={y}>{y} BS</option>)}
-                    </Select>
-                  </div>
-                </div>
-
-                <div>
-                  <label className="mb-1 block text-xs font-bold">Due Date (BS)</label>
-                  <BSDatePicker value={genDueDate} onChange={setGenDueDate} />
-                </div>
-
-                <div className="space-y-2 border-t border-slate-200 pt-3 text-xs dark:border-slate-700">
-                  <p className="font-extrabold uppercase tracking-wider text-slate-500">Fee Components</p>
-                  <div className="grid grid-cols-2 gap-2 font-semibold">
-                    <label className="flex items-center gap-2">
-                      <input type="checkbox" checked={includeTuition} onChange={(e) => setIncludeTuition(e.target.checked)} />
-                      Monthly Tuition
-                    </label>
-                    <label className="flex items-center gap-2">
-                      <input type="checkbox" checked={includeOther} onChange={(e) => setIncludeOther(e.target.checked)} />
-                      Other Monthly
-                    </label>
-                    <label className="flex items-center gap-2">
-                      <input type="checkbox" checked={includeExam} onChange={(e) => setIncludeExam(e.target.checked)} />
-                      Examination Fee
-                    </label>
-                    <label className="flex items-center gap-2">
-                      <input type="checkbox" checked={includeAdmission} onChange={(e) => setIncludeAdmission(e.target.checked)} />
-                      Admission Fee
-                    </label>
-                  </div>
-
-                  {includeTuition && (
-                    <div className="pt-1">
-                      <label className="mb-1 block font-semibold text-slate-600 dark:text-slate-300">
-                        Fallback Tuition for Unconfigured Classes ({currency})
-                      </label>
-                      <Input
-                        type="number"
-                        min={0}
-                        value={fallbackTuition}
-                        onChange={(e) => setFallbackTuition(Number(e.target.value))}
-                        placeholder="0"
-                        className="h-9 text-xs"
-                      />
-                    </div>
-                  )}
-
-                  {includeExam && (
-                    <div className="pt-1">
-                      <label className="mb-1 block font-semibold text-slate-600 dark:text-slate-300">
-                        Exam Fee Override ({currency}) — 0 uses class rate
-                      </label>
-                      <Input
-                        type="number"
-                        min={0}
-                        value={genExamOverride}
-                        onChange={(e) => setGenExamOverride(Number(e.target.value))}
-                        className="h-9 text-xs"
-                      />
-                    </div>
-                  )}
-
-                  <div className="grid grid-cols-2 gap-2 pt-1">
-                    <div>
-                      <label className="mb-1 block font-semibold text-slate-600 dark:text-slate-300">Custom Charge Title</label>
-                      <Input
-                        value={genCustomLabel}
-                        onChange={(e) => setGenCustomLabel(e.target.value)}
-                        placeholder="e.g. Tour / Books"
-                        className="h-9 text-xs"
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-1 block font-semibold text-slate-600 dark:text-slate-300">Amount ({currency})</label>
-                      <Input
-                        type="number"
-                        min={0}
-                        value={genCustomAmount}
-                        onChange={(e) => setGenCustomAmount(Number(e.target.value))}
-                        className="h-9 text-xs"
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                <div className="space-y-1.5 border-t border-slate-200 pt-3 text-xs font-semibold dark:border-slate-700">
-                  <label className="flex items-center gap-2">
-                    <input type="checkbox" checked={genApplyDiscount} onChange={(e) => setGenApplyDiscount(e.target.checked)} />
-                    Include Scholarships &amp; Discounts
-                  </label>
-                  <label className="flex items-center gap-2">
-                    <input type="checkbox" checked={genApplyAdvance} onChange={(e) => setGenApplyAdvance(e.target.checked)} />
-                    Auto-apply Available Parent Advance
-                  </label>
-                  <label className="flex items-center gap-2">
-                    <input type="checkbox" checked={genSkipExisting} onChange={(e) => setGenSkipExisting(e.target.checked)} />
-                    Skip students already billed for {getBSMonthName(genMonthBs)} {genYearBs}
-                  </label>
-                </div>
-
-                <Button type="submit" className="w-full" disabled={saving || bulkPreview.readyCount === 0}>
-                  <Zap className="h-4 w-4" />
-                  {saving ? 'Generating...' : `Generate Bills (${bulkPreview.readyCount})`}
-                </Button>
-              </div>
-
-              {/* Right: Class-by-Class Live Preview Table */}
-              <div className="space-y-4 lg:col-span-7">
-                <div className="rounded-xl border border-[#ddd4c2] bg-[#fffdf8] p-5 dark:border-[#2a3a59] dark:bg-[#152036]">
-                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                    <h3 className="font-display text-sm font-semibold text-[#18294a] dark:text-[#f4efe4]">
-                      Preview ({bulkPreview.readyCount} Students Ready to Bill)
-                    </h3>
-                    {genSkipExisting && bulkPreview.alreadyBilledCount > 0 && (
-                      <Badge variant="secondary">
-                        {bulkPreview.alreadyBilledCount} already billed skipped
-                      </Badge>
-                    )}
-                  </div>
-
-                  <div className="overflow-x-auto rounded-xl border border-[#ddd4c2] dark:border-[#2a3a59]">
-                    <table className="w-full text-left text-xs sm:text-sm">
-                      <thead>
-                        <tr className="border-b border-[#ddd4c2] bg-[#efe9db] text-xs font-bold text-[#18294a] dark:border-[#2a3a59] dark:bg-[#1c2a45] dark:text-[#e6dfd1]">
-                          <th className="px-3.5 py-2.5">Class</th>
-                          <th className="px-3.5 py-2.5 text-center">Students</th>
-                          <th className="px-3.5 py-2.5 text-right">Base Fee</th>
-                          <th className="px-3.5 py-2.5 text-right">Scholarship / Disc.</th>
-                          <th className="px-3.5 py-2.5 text-right">Net Total</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-[#ddd4c2] dark:divide-[#2a3a59]">
-                        {bulkPreview.classBreakdown.map((row) => (
-                          <tr key={row.classId}>
-                            <td className="px-3.5 py-2.5 font-bold text-[#18294a] dark:text-[#f4efe4]">{row.className}</td>
-                            <td className="px-3.5 py-2.5 text-center font-semibold">{row.studentCount}</td>
-                            <td className="px-3.5 py-2.5 text-right text-[#4e5a70] dark:text-[#a8b3c7]">
-                              {formatNPR(row.grossSum, currency)}
-                            </td>
-                            <td className="px-3.5 py-2.5 text-right text-[#a96209] dark:text-[#fcd34d]">
-                              {row.discountSum > 0 ? `- ${formatNPR(row.discountSum, currency)}` : formatNPR(0, currency)}
-                            </td>
-                            <td className="px-3.5 py-2.5 text-right font-bold text-[#18294a] dark:text-[#f4efe4]">
-                              {formatNPR(row.netSum, currency)}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                      <tfoot>
-                        <tr className="border-t-2 border-[#c5b9a2] bg-[#fbf8f1] font-bold dark:border-[#3a4e73] dark:bg-[#1c2a45]">
-                          <td className="px-3.5 py-2.5">Total</td>
-                          <td className="px-3.5 py-2.5 text-center">
-                            {bulkPreview.classBreakdown.reduce((s, r) => s + r.studentCount, 0)}
-                          </td>
-                          <td className="px-3.5 py-2.5 text-right">
-                            {formatNPR(bulkPreview.classBreakdown.reduce((s, r) => s + r.grossSum, 0), currency)}
-                          </td>
-                          <td className="px-3.5 py-2.5 text-right text-[#a96209] dark:text-[#fcd34d]">
-                            {formatNPR(bulkPreview.classBreakdown.reduce((s, r) => s + r.discountSum, 0), currency)}
-                          </td>
-                          <td className="px-3.5 py-2.5 text-right text-[#b84a32] dark:text-[#fca5a5]">
-                            {formatNPR(bulkPreview.classBreakdown.reduce((s, r) => s + r.netSum, 0), currency)}
-                          </td>
-                        </tr>
-                      </tfoot>
-                    </table>
-                  </div>
-
-                  {genApplyAdvance && bulkPreview.advanceAutoAppliedTotal > 0 && (
-                    <div className="mt-3 flex items-center gap-2 rounded-xl border border-teal-200 bg-teal-50/70 p-3 text-xs font-semibold text-teal-800 dark:border-teal-800 dark:bg-teal-950/40 dark:text-teal-200">
+            <div className="mt-5 space-y-5">
+              {/* Post-Generation Clear Result Summary Banner */}
+              {genResultSummary && (
+                <div className="flex flex-col gap-3 rounded-[12px] border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900 sm:flex-row sm:items-center sm:justify-between dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-[#4ADE80]">
+                  <div className="space-y-0.5">
+                    <div className="flex items-center gap-2 font-semibold">
                       <CheckCircle2 className="h-4 w-4 shrink-0" />
                       <span>
-                        {formatNPR(bulkPreview.advanceAutoAppliedTotal, currency)} in parent advance credit will automatically settle bills for {bulkPreview.advanceStudentsCount} student(s).
+                        Generated {genResultSummary.count} invoice(s) totaling{' '}
+                        {formatNPR(genResultSummary.total, currency)}
                       </span>
                     </div>
-                  )}
+                    <p className="text-xs opacity-90">
+                      {genResultSummary.title} • {genResultSummary.sessionName} • {genResultSummary.monthLabel}
+                      {genResultSummary.notes.length > 0 ? ` (${genResultSummary.notes.join(', ')})` : ''}
+                    </p>
+                  </div>
+                  <div className="flex gap-2">
+                    <Button size="sm" variant="outline" onClick={() => setGenResultSummary(null)}>
+                      Dismiss
+                    </Button>
+                    <Button size="sm" onClick={() => setTab('invoices')}>
+                      View Invoices
+                    </Button>
+                  </div>
+                </div>
+              )}
 
-                  {bulkPreview.missingStructureClasses.length > 0 && (
-                    <div className="mt-3 flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
-                      <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+              {genStep === 1 ? (
+                /* STEP 1: SELECT BILLING CRITERIA */
+                <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+                  <div className="space-y-4 rounded-[12px] border border-[var(--border)] bg-[var(--surface-muted)] p-5 lg:col-span-6">
+                    <h3 className="text-sm font-semibold text-[var(--text-primary)]">
+                      Step 1: Period, Classes &amp; Student Scope
+                    </h3>
+
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       <div>
-                        Missing Monthly Tuition in Fee Structures for:{' '}
-                        <strong>
-                          {bulkPreview.missingStructureClasses.map((m) => `${m.name} (${m.count})`).join(', ')}
-                        </strong>
-                        . Enter a <strong>Fallback Tuition</strong> on the left or configure rates in the{' '}
+                        <label className="mb-1 block text-xs font-medium">Academic Year *</label>
+                        <Select value={genSessionId} onChange={(e) => setGenSessionId(e.target.value)}>
+                          {sessions.map((s) => (
+                            <option key={s.id} value={s.id}>
+                              {s.name} {s.is_current ? '(Current)' : ''}
+                            </option>
+                          ))}
+                        </Select>
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-xs font-medium">Bill Title *</label>
+                        <Input
+                          required
+                          value={genTitle}
+                          onChange={(e) => {
+                            setGenTitleEdited(true);
+                            setGenTitle(e.target.value);
+                          }}
+                          placeholder="e.g. Monthly Fee — Baisakh 2083 BS"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="mb-1 block text-xs font-medium">BS Month</label>
+                        <Select
+                          value={genMonthBs}
+                          onChange={(e) => {
+                            const m = Number(e.target.value);
+                            setGenMonthBs(m);
+                            if (!genTitleEdited) {
+                              setGenTitle(`Monthly Fee — ${getBSMonthName(m)} ${genYearBs} BS`);
+                            }
+                          }}
+                        >
+                          {BS_MONTHS.map((m) => (
+                            <option key={m.value} value={m.value}>
+                              {m.label}
+                            </option>
+                          ))}
+                        </Select>
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-xs font-medium">BS Year</label>
+                        <Select
+                          value={genYearBs}
+                          onChange={(e) => {
+                            const y = Number(e.target.value);
+                            setGenYearBs(y);
+                            if (!genTitleEdited) {
+                              setGenTitle(`Monthly Fee — ${getBSMonthName(genMonthBs)} ${y} BS`);
+                            }
+                          }}
+                        >
+                          {[2081, 2082, 2083, 2084, 2085].map((y) => (
+                            <option key={y} value={y}>
+                              {y} BS
+                            </option>
+                          ))}
+                        </Select>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="mb-1 block text-xs font-medium">Due Date (BS)</label>
+                      <BSDatePicker value={genDueDate} onChange={setGenDueDate} />
+                    </div>
+
+                    {/* Multi-Class Checkboxes */}
+                    <div className="space-y-2 border-t border-[var(--border)] pt-3">
+                      <div className="flex items-center justify-between">
+                        <label className="text-xs font-semibold text-[var(--text-primary)]">Classes</label>
+                        <div className="flex gap-2 text-[11px] font-semibold text-[#2459C5] dark:text-[#4F8CFF]">
+                          <button
+                            type="button"
+                            onClick={() => setGenSelectedClassIds(classes.map((c) => c.id))}
+                            className="hover:underline cursor-pointer"
+                          >
+                            Select All
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setGenSelectedClassIds([])}
+                            className="hover:underline cursor-pointer"
+                          >
+                            Clear
+                          </button>
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        {classes.map((c) => {
+                          const checked = genSelectedClassIds.includes(c.id);
+                          return (
+                            <label
+                              key={c.id}
+                              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-[8px] border px-2.5 py-1.5 text-xs font-medium transition ${
+                                checked
+                                  ? 'border-[#2459C5] bg-blue-50 text-[#123778] dark:border-[#4F8CFF] dark:bg-blue-950/40 dark:text-[#F5F5F5]'
+                                  : 'border-[var(--border)] bg-[var(--surface)] text-[var(--text-secondary)]'
+                              }`}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() =>
+                                  setGenSelectedClassIds((prev) =>
+                                    prev.includes(c.id) ? prev.filter((id) => id !== c.id) : [...prev, c.id]
+                                  )
+                                }
+                                className="h-3.5 w-3.5 accent-[#2459C5]"
+                              />
+                              {c.name}
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Student Scope */}
+                    <div className="space-y-2 border-t border-[var(--border)] pt-3">
+                      <label className="block text-xs font-semibold text-[var(--text-primary)]">Students</label>
+                      <div className="flex gap-4 text-xs font-medium">
+                        <label className="flex cursor-pointer items-center gap-1.5">
+                          <input
+                            type="radio"
+                            name="studentScope"
+                            checked={genStudentScope === 'all'}
+                            onChange={() => setGenStudentScope('all')}
+                            className="accent-[#2459C5]"
+                          />
+                          All enrolled in selected classes
+                        </label>
+                        <label className="flex cursor-pointer items-center gap-1.5">
+                          <input
+                            type="radio"
+                            name="studentScope"
+                            checked={genStudentScope === 'specific'}
+                            onChange={() => {
+                              setGenStudentScope('specific');
+                              if (genPickedStudentIds.length === 0) {
+                                setGenPickedStudentIds(
+                                  students
+                                    .filter((s) => s.class_id && genSelectedClassIds.includes(s.class_id))
+                                    .map((s) => s.id)
+                                );
+                              }
+                            }}
+                            className="accent-[#2459C5]"
+                          />
+                          Pick specific students
+                        </label>
+                      </div>
+                      {genStudentScope === 'specific' && (
+                        <div className="max-h-36 space-y-1 overflow-y-auto rounded-[8px] border border-[var(--border)] bg-[var(--surface)] p-2.5 text-xs">
+                          {students
+                            .filter((s) => s.class_id && genSelectedClassIds.includes(s.class_id))
+                            .map((s) => (
+                              <label key={s.id} className="flex cursor-pointer items-center justify-between py-0.5">
+                                <span className="flex items-center gap-2">
+                                  <input
+                                    type="checkbox"
+                                    checked={genPickedStudentIds.includes(s.id)}
+                                    onChange={() =>
+                                      setGenPickedStudentIds((prev) =>
+                                        prev.includes(s.id) ? prev.filter((id) => id !== s.id) : [...prev, s.id]
+                                      )
+                                    }
+                                    className="accent-[#2459C5]"
+                                  />
+                                  <span className="font-medium">{s.full_name}</span>
+                                </span>
+                                <span className="text-[11px] text-[var(--text-secondary)]">
+                                  {s.class_name} {s.roll_number ? `#${s.roll_number}` : ''}
+                                </span>
+                              </label>
+                            ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Right Column: Dynamic Fee Components, Adjustments & Preview Button */}
+                  <div className="flex flex-col justify-between space-y-4 rounded-[12px] border border-[var(--border)] bg-[var(--surface)] p-5 lg:col-span-6">
+                    <div className="space-y-4">
+                      <div className="flex items-center justify-between">
+                        <h3 className="text-sm font-semibold text-[var(--text-primary)]">
+                          Applicable Fee Components
+                        </h3>
                         <button
                           type="button"
                           onClick={() => setTab('structures')}
-                          className="font-extrabold underline cursor-pointer"
+                          className="text-xs font-semibold text-[#2459C5] hover:underline dark:text-[#4F8CFF] cursor-pointer"
                         >
-                          Fee Structures
-                        </button>{' '}
-                        tab.
+                          Manage Categories →
+                        </button>
+                      </div>
+
+                      <div className="space-y-2">
+                        {categories.filter((c) => c.is_active).length === 0 ? (
+                          <p className="text-xs text-[var(--text-secondary)]">
+                            No active fee categories configured. Add categories under Fee Structures.
+                          </p>
+                        ) : (
+                          categories
+                            .filter((c) => c.is_active)
+                            .map((cat) => {
+                              const checked = genSelectedCategoryIds.includes(cat.id);
+                              return (
+                                <label
+                                  key={cat.id}
+                                  className={`flex cursor-pointer items-center justify-between rounded-[8px] border px-3 py-2 text-xs transition ${
+                                    checked
+                                      ? 'border-[#2459C5] bg-blue-50/60 dark:border-[#4F8CFF] dark:bg-blue-950/30'
+                                      : 'border-[var(--border)] bg-[var(--surface-muted)]'
+                                  }`}
+                                >
+                                  <span className="flex items-center gap-2 font-semibold text-[var(--text-primary)]">
+                                    <input
+                                      type="checkbox"
+                                      checked={checked}
+                                      onChange={() =>
+                                        setGenSelectedCategoryIds((prev) =>
+                                          prev.includes(cat.id) ? prev.filter((id) => id !== cat.id) : [...prev, cat.id]
+                                        )
+                                      }
+                                      className="h-3.5 w-3.5 accent-[#2459C5]"
+                                    />
+                                    {cat.name}
+                                  </span>
+                                  <span className="flex items-center gap-1.5">
+                                    <Badge variant="default">{cat.fee_type}</Badge>
+                                    <Badge variant="secondary">{cat.frequency}</Badge>
+                                  </span>
+                                </label>
+                              );
+                            })
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-1 gap-3 border-t border-[var(--border)] pt-3 sm:grid-cols-3">
+                        <div>
+                          <label className="mb-1 block text-xs font-medium">
+                            Fallback Monthly Fee ({currency})
+                          </label>
+                          <Input
+                            type="number"
+                            min={0}
+                            value={fallbackMonthlyFee}
+                            onChange={(e) => setFallbackMonthlyFee(Number(e.target.value))}
+                            placeholder="0"
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-xs font-medium">Other Adjustment Title</label>
+                          <Input
+                            value={genCustomLabel}
+                            onChange={(e) => setGenCustomLabel(e.target.value)}
+                            placeholder="e.g. Tour / Stationery"
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-xs font-medium">Amount ({currency})</label>
+                          <Input
+                            type="number"
+                            min={0}
+                            value={genCustomAmount}
+                            onChange={(e) => setGenCustomAmount(Number(e.target.value))}
+                          />
+                        </div>
+                      </div>
+
+                      <div className="space-y-1.5 border-t border-[var(--border)] pt-3 text-xs font-medium">
+                        <label className="flex cursor-pointer items-center gap-2">
+                          <input
+                            type="checkbox"
+                            checked={genApplyDiscount}
+                            onChange={(e) => setGenApplyDiscount(e.target.checked)}
+                            className="accent-[#2459C5]"
+                          />
+                          Apply configured Scholarships &amp; Discounts
+                        </label>
+                        <label className="flex cursor-pointer items-center gap-2">
+                          <input
+                            type="checkbox"
+                            checked={genApplyAdvance}
+                            onChange={(e) => setGenApplyAdvance(e.target.checked)}
+                            className="accent-[#2459C5]"
+                          />
+                          Auto-apply available Parent Advance balances
+                        </label>
+                        <label className="flex cursor-pointer items-center gap-2">
+                          <input
+                            type="checkbox"
+                            checked={genSkipExisting}
+                            onChange={(e) => setGenSkipExisting(e.target.checked)}
+                            className="accent-[#2459C5]"
+                          />
+                          Skip students already billed for {getBSMonthName(genMonthBs)} {genYearBs} BS
+                        </label>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border)] pt-4">
+                      <div className="text-xs text-[var(--text-secondary)]">
+                        Ready to preview:{' '}
+                        <strong className="text-[var(--text-primary)]">{bulkPreview.previewRows.length} student(s)</strong>
+                        {genSkipExisting && bulkPreview.alreadyBilledCount > 0 && (
+                          <span> ({bulkPreview.alreadyBilledCount} already billed skipped)</span>
+                        )}
+                      </div>
+                      <Button
+                        type="button"
+                        onClick={() => {
+                          setGenRemovedStudentIds([]);
+                          setGenDeselectedStudentIds([]);
+                          setGenStep(2);
+                        }}
+                      >
+                        Preview Student Bills →
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                /* STEP 2: STUDENT-WISE PREVIEW & EXPLICIT SELECTION (NO DB WRITES YET) */
+                <div className="space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-[var(--border)] bg-[var(--surface-muted)] p-3.5">
+                    <div className="flex flex-wrap items-center gap-3 text-xs">
+                      <span className="font-semibold text-[var(--text-primary)]">
+                        {sessions.find((s) => s.id === genSessionId)?.name || ''} • {getBSMonthName(genMonthBs)} {genYearBs} BS
+                      </span>
+                      <Badge variant="info">{bulkPreview.selectedCount} selected</Badge>
+                      <span className="font-medium text-[var(--text-secondary)]">
+                        Gross: <strong className="text-[var(--text-primary)]">{formatNPR(bulkPreview.totalGross, currency)}</strong>
+                      </span>
+                      <span className="font-medium text-amber-700 dark:text-[#FBBF24]">
+                        Disc/Schol: -{formatNPR(bulkPreview.totalDiscount, currency)}
+                      </span>
+                      <span className="font-semibold text-[#2459C5] dark:text-[#60A5FA]">
+                        Total Bills: {formatNPR(bulkPreview.totalNet, currency)}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setGenDeselectedStudentIds([])}
+                      >
+                        Select All
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() =>
+                          setGenDeselectedStudentIds(bulkPreview.previewRows.map((r) => r.student.id))
+                        }
+                      >
+                        Deselect All
+                      </Button>
+                      <Button type="button" size="sm" variant="ghost" onClick={() => setGenStep(1)}>
+                        ← Back to Criteria
+                      </Button>
+                    </div>
+                  </div>
+
+                  {bulkPreview.missingStructureClasses.length > 0 && (
+                    <div className="flex items-start gap-2 rounded-[10px] border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-[#FBBF24]">
+                      <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                      <div>
+                        Missing Monthly Fee rates for:{' '}
+                        <strong>
+                          {bulkPreview.missingStructureClasses.map((m) => `${m.name} (${m.count})`).join(', ')}
+                        </strong>
+                        . Go back to Step 1 to enter a Fallback Monthly Fee or configure rates in Fee Structures.
                       </div>
                     </div>
                   )}
+
+                  <div className="overflow-x-auto rounded-[12px] border border-[var(--border)]">
+                    <table className="w-full text-left text-xs sm:text-sm">
+                      <thead>
+                        <tr className="border-b border-[var(--border)] bg-[var(--surface-muted)] text-xs font-semibold uppercase text-[var(--text-secondary)]">
+                          <th className="w-10 px-3 py-3 text-center">
+                            <input
+                              type="checkbox"
+                              aria-label="Toggle all preview students"
+                              checked={
+                                bulkPreview.previewRows.length > 0 &&
+                                bulkPreview.selectedCount === bulkPreview.previewRows.length
+                              }
+                              onChange={(e) =>
+                                setGenDeselectedStudentIds(
+                                  e.target.checked ? [] : bulkPreview.previewRows.map((r) => r.student.id)
+                                )
+                              }
+                              className="h-4 w-4 accent-[#2459C5]"
+                            />
+                          </th>
+                          <th className="px-3 py-3">Student</th>
+                          <th className="px-3 py-3">Class</th>
+                          <th className="px-3 py-3 text-right">Fee</th>
+                          <th className="px-3 py-3">Scholarship</th>
+                          <th className="px-3 py-3 text-right">Discount</th>
+                          <th className="px-3 py-3 text-right">Total</th>
+                          <th className="w-16 px-3 py-3 text-right">Remove</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[var(--border)]">
+                        {bulkPreview.previewRows.length === 0 ? (
+                          <tr>
+                            <td colSpan={8} className="px-4 py-10 text-center text-sm text-[var(--text-secondary)]">
+                              No eligible students match the selected criteria with fees above {formatNPR(0, currency)}.
+                            </td>
+                          </tr>
+                        ) : (
+                          bulkPreview.previewRows.map((row) => {
+                            const selected = !genDeselectedStudentIds.includes(row.student.id);
+                            return (
+                              <tr
+                                key={row.student.id}
+                                className={`transition ${
+                                  selected ? 'hover:bg-[var(--surface-hover)]' : 'bg-[var(--surface-muted)]/60 opacity-60'
+                                }`}
+                              >
+                                <td className="px-3 py-3 text-center">
+                                  <input
+                                    type="checkbox"
+                                    checked={selected}
+                                    onChange={() =>
+                                      setGenDeselectedStudentIds((prev) =>
+                                        prev.includes(row.student.id)
+                                          ? prev.filter((id) => id !== row.student.id)
+                                          : [...prev, row.student.id]
+                                      )
+                                    }
+                                    className="h-4 w-4 accent-[#2459C5]"
+                                  />
+                                </td>
+                                <td className="px-3 py-3">
+                                  <div className="font-semibold text-[var(--text-primary)]">{row.student.full_name}</div>
+                                  <div className="text-[11px] text-[var(--text-secondary)]">
+                                    Roll No: {row.student.roll_number ? String(row.student.roll_number).padStart(3, '0') : '—'}
+                                  </div>
+                                </td>
+                                <td className="px-3 py-3 font-medium">{row.student.class_name}</td>
+                                <td className="px-3 py-3 text-right">
+                                  <div className="font-semibold text-[var(--text-primary)]">{formatNPR(row.gross, currency)}</div>
+                                  <div className="text-[10px] text-[var(--text-secondary)]">
+                                    {row.items.map((it) => `${it.name}: ${it.amount}`).join(' • ')}
+                                  </div>
+                                </td>
+                                <td className="px-3 py-3 text-xs">
+                                  {row.scholarshipLabel ? (
+                                    <Badge variant="warning">{row.scholarshipLabel}</Badge>
+                                  ) : (
+                                    <span className="text-[var(--text-muted)]">—</span>
+                                  )}
+                                </td>
+                                <td className="px-3 py-3 text-right font-medium text-amber-700 dark:text-[#FBBF24]">
+                                  {row.discountAmount > 0 ? `- ${formatNPR(row.discountAmount, currency)}` : '—'}
+                                </td>
+                                <td className="px-3 py-3 text-right">
+                                  <div className="font-bold text-[var(--text-primary)]">{formatNPR(row.netTotal, currency)}</div>
+                                  {row.advanceApplied > 0 && (
+                                    <div className="text-[10px] font-semibold text-teal-600 dark:text-teal-300">
+                                      Adv -{formatNPR(row.advanceApplied, currency)} • Due {formatNPR(row.finalPayable, currency)}
+                                    </div>
+                                  )}
+                                </td>
+                                <td className="px-3 py-3 text-right">
+                                  <button
+                                    type="button"
+                                    title="Remove student from preview"
+                                    onClick={() => setGenRemovedStudentIds((prev) => [...prev, row.student.id])}
+                                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-secondary)] hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/40 cursor-pointer"
+                                  >
+                                    <X className="h-4 w-4" />
+                                  </button>
+                                </td>
+                              </tr>
+                            );
+                          })
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  {/* Step 2 Footer Action */}
+                  <div className="flex flex-col gap-3 rounded-[12px] border border-[var(--border)] bg-[var(--surface-muted)] p-4 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="text-xs text-[var(--text-secondary)]">
+                      Previewing only — no invoices or ledger balances have been modified yet. Selected:{' '}
+                      <strong className="text-[var(--text-primary)]">{bulkPreview.selectedCount} student(s)</strong> • Overall Bill Total:{' '}
+                      <strong className="text-[#2459C5] dark:text-[#4F8CFF]">{formatNPR(bulkPreview.totalNet, currency)}</strong>
+                    </div>
+                    <Button
+                      type="button"
+                      disabled={saving || bulkPreview.selectedCount === 0}
+                      onClick={() => setConfirmGenOpen(true)}
+                    >
+                      <Zap className="h-4 w-4" />
+                      Submit / Generate Bills ({bulkPreview.selectedCount})
+                    </Button>
+                  </div>
                 </div>
-              </div>
-            </form>
+              )}
+            </div>
           ) : (
             /* Single Student Custom Bill Form */
             <form onSubmit={createSingleBill} className="mt-5 grid grid-cols-1 gap-6 lg:grid-cols-12">
@@ -2488,7 +3043,7 @@ export function FeesClient({
                           key={key}
                           type="button"
                           onClick={() => applySingleBillPreset(key)}
-                          className="rounded-md border border-[#c5b9a2] bg-[#efe9db] px-2 py-0.5 text-[10px] font-bold text-[#18294a] transition hover:border-[#b84a32] hover:text-[#b84a32] dark:border-[#3a4e73] dark:bg-[#1c2a45] dark:text-[#f4efe4] cursor-pointer"
+                          className="rounded-md border border-[var(--border)] bg-[var(--surface-muted)] px-2 py-0.5 text-[10px] font-semibold text-[var(--text-primary)] transition hover:border-[#2459C5] hover:text-[#2459C5] dark:hover:border-[#4F8CFF] dark:hover:text-[#4F8CFF] cursor-pointer"
                         >
                           {label}
                         </button>
@@ -2524,7 +3079,7 @@ export function FeesClient({
 
                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                   <div>
-                    <label className="mb-1 block text-xs font-bold">Tuition ({currency})</label>
+                    <label className="mb-1 block text-xs font-bold">Monthly Fee ({currency})</label>
                     <Input type="number" min={0} value={sbTuition} onChange={(e) => setSbTuition(Number(e.target.value))} />
                   </div>
                   <div>
@@ -2541,7 +3096,7 @@ export function FeesClient({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3 rounded-xl border border-[#ddd4c2] bg-[#fbf8f1] p-3.5 dark:border-[#2a3a59] dark:bg-[#101a2e]">
+                <div className="grid grid-cols-2 gap-3 rounded-lg border border-[var(--border)] bg-[var(--surface-muted)] p-3.5">
                   <div>
                     <label className="mb-1 block text-xs font-bold">Custom Charge Title</label>
                     <Input
@@ -2588,17 +3143,17 @@ export function FeesClient({
                   const sbDueAfterAdv = Math.max(0, sbNet - sbWillApply);
                   const selStu = students.find((s) => s.id === sbStudentId);
                   return (
-                    <div className="space-y-4 rounded-xl border border-[#ddd4c2] bg-[#fbf8f1] p-5 dark:border-[#2a3a59] dark:bg-[#101a2e]">
-                      <h3 className="font-display text-sm font-semibold text-[#18294a] dark:text-[#f4efe4]">Single Bill Preview</h3>
-                      <div className="space-y-2 rounded-xl border border-[#ddd4c2] bg-[#fffdf8] p-4 text-xs dark:border-[#2a3a59] dark:bg-[#152036]">
-                        <div className="font-bold text-sm text-[#18294a] dark:text-[#f4efe4]">{sbTitle || 'Custom Bill'}</div>
-                        <div className="text-[#4e5a70] dark:text-[#a8b3c7]">
+                    <div className="space-y-4 rounded-lg border border-[var(--border)] bg-[var(--surface-muted)] p-5">
+                      <h3 className="text-sm font-semibold text-[var(--text-primary)]">Single Bill Preview</h3>
+                      <div className="space-y-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-4 text-xs">
+                        <div className="font-bold text-sm text-[var(--text-primary)]">{sbTitle || 'Custom Bill'}</div>
+                        <div className="text-[var(--text-secondary)]">
                           {selStu ? `${selStu.full_name} (${selStu.class_name})` : 'Select a student'} • {getBSMonthName(sbMonthBs)} {sbYearBs} BS
                         </div>
-                        <div className="space-y-1.5 border-t border-[#ddd4c2] pt-2 dark:border-[#2a3a59]">
+                        <div className="space-y-1.5 border-t border-[var(--border)] pt-2">
                           <div className="flex justify-between"><span>Gross Charges:</span><strong>{formatNPR(sbGross, currency)}</strong></div>
-                          <div className="flex justify-between text-[#a96209] dark:text-[#fcd34d]"><span>Scholarship / Discount:</span><strong>- {formatNPR(sbDiscount, currency)}</strong></div>
-                          <div className="flex justify-between border-t border-[#ddd4c2] pt-1.5 text-sm font-bold text-[#b84a32] dark:border-[#2a3a59] dark:text-[#fca5a5]">
+                          <div className="flex justify-between text-[#D97706] dark:text-[#FBBF24]"><span>Scholarship / Discount:</span><strong>- {formatNPR(sbDiscount, currency)}</strong></div>
+                          <div className="flex justify-between border-t border-[var(--border)] pt-1.5 text-sm font-bold text-[#2459C5] dark:text-[#4F8CFF]">
                             <span>Net Billable Amount:</span>
                             <span>{formatNPR(sbNet, currency)}</span>
                           </div>
@@ -2674,8 +3229,8 @@ export function FeesClient({
           </Card>
 
           <Card className="overflow-hidden">
-            <div className="flex items-center justify-between border-b border-[#ddd4c2] px-4 py-2.5 dark:border-[#2a3a59]">
-              <span className="text-xs font-semibold text-[#4e5a70] dark:text-[#a8b3c7]">
+            <div className="flex items-center justify-between border-b border-[var(--border)] px-4 py-2.5">
+              <span className="text-xs font-semibold text-[var(--text-secondary)]">
                 {filteredInvoices.length} invoice{filteredInvoices.length === 1 ? '' : 's'}
               </span>
               <TableColumnToggle {...invoiceTable} />
@@ -2683,7 +3238,7 @@ export function FeesClient({
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
                 <thead>
-                  <tr className="border-b border-[#ddd4c2] bg-[#efe9db] text-xs font-bold uppercase text-[#18294a] dark:border-[#2a3a59] dark:bg-[#1c2a45] dark:text-[#e6dfd1]">
+                  <tr className="border-b border-[var(--border)] bg-[var(--surface-muted)] text-xs font-semibold uppercase text-[var(--text-secondary)]">
                     {invoiceTable.isVisible('invoice_number') && <th className={invoiceTable.cellPadClass}>Invoice ID</th>}
                     {invoiceTable.isVisible('student') && <th className={invoiceTable.cellPadClass}>Student</th>}
                     {invoiceTable.isVisible('title') && <th className={invoiceTable.cellPadClass}>Bill Title</th>}
@@ -2696,25 +3251,25 @@ export function FeesClient({
                     {invoiceTable.isVisible('actions') && <th className={`${invoiceTable.cellPadClass} text-right`}>Actions</th>}
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#ddd4c2] dark:divide-[#2a3a59]">
+                <tbody className="divide-y divide-[var(--border)]">
                   {filteredInvoices.length === 0 ? (
                     <tr>
-                      <td colSpan={Math.max(1, invoiceTable.visibleCount)} className="px-4 py-10 text-center text-[#4e5a70] dark:text-[#a8b3c7]">
+                      <td colSpan={Math.max(1, invoiceTable.visibleCount)} className="px-4 py-10 text-center text-[var(--text-secondary)]">
                         No fee invoices found.
                       </td>
                     </tr>
                   ) : (
                     filteredInvoices.map((inv) => (
-                      <tr key={inv.id} className="hover:bg-[#fbf8f1] dark:hover:bg-[#1c2a45]/50">
+                      <tr key={inv.id} className="hover:bg-[var(--surface-hover)]">
                         {invoiceTable.isVisible('invoice_number') && (
-                          <td className={`${invoiceTable.cellPadClass} font-mono text-[11px] text-[#5b677e] dark:text-[#a8b3c7]`}>
+                          <td className={`${invoiceTable.cellPadClass} font-mono text-[11px] text-[var(--text-secondary)]`}>
                             {inv.invoice_number}
                           </td>
                         )}
                         {invoiceTable.isVisible('student') && (
                           <td className={invoiceTable.cellPadClass}>
-                            <div className="font-bold text-[#18294a] dark:text-[#f4efe4]">{inv.student_name}</div>
-                            <div className="text-xs text-[#4e5a70] dark:text-[#a8b3c7]">{inv.class_name}</div>
+                            <div className="font-semibold text-[var(--text-primary)]">{inv.student_name}</div>
+                            <div className="text-xs text-[var(--text-secondary)]">{inv.class_name}</div>
                           </td>
                         )}
                         {invoiceTable.isVisible('title') && (
@@ -2837,8 +3392,8 @@ export function FeesClient({
           </Card>
 
           <Card className="overflow-hidden">
-            <div className="flex items-center justify-between border-b border-[#ddd4c2] px-4 py-2.5 dark:border-[#2a3a59]">
-              <span className="text-xs font-semibold text-[#4e5a70] dark:text-[#a8b3c7]">
+            <div className="flex items-center justify-between border-b border-[var(--border)] px-4 py-2.5">
+              <span className="text-xs font-semibold text-[var(--text-secondary)]">
                 {filteredPayments.length} receipt{filteredPayments.length === 1 ? '' : 's'}
               </span>
               <TableColumnToggle {...receiptTable} />
@@ -2846,7 +3401,7 @@ export function FeesClient({
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
                 <thead>
-                  <tr className="border-b border-[#ddd4c2] bg-[#efe9db] text-xs font-bold uppercase text-[#18294a] dark:border-[#2a3a59] dark:bg-[#1c2a45] dark:text-[#e6dfd1]">
+                  <tr className="border-b border-[var(--border)] bg-[var(--surface-muted)] text-xs font-semibold uppercase text-[var(--text-secondary)]">
                     {receiptTable.isVisible('receipt_number') && <th className={receiptTable.cellPadClass}>Receipt ID</th>}
                     {receiptTable.isVisible('date') && <th className={receiptTable.cellPadClass}>Date (BS)</th>}
                     {receiptTable.isVisible('type') && <th className={receiptTable.cellPadClass}>Type</th>}
@@ -2857,14 +3412,14 @@ export function FeesClient({
                     {receiptTable.isVisible('actions') && <th className={`${receiptTable.cellPadClass} text-right`}>Actions</th>}
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#ddd4c2] dark:divide-[#2a3a59]">
+                <tbody className="divide-y divide-[var(--border)]">
                   {filteredPayments.length === 0 ? (
-                    <tr><td colSpan={Math.max(1, receiptTable.visibleCount)} className="px-4 py-10 text-center text-[#4e5a70] dark:text-[#a8b3c7]">No payments recorded yet.</td></tr>
+                    <tr><td colSpan={Math.max(1, receiptTable.visibleCount)} className="px-4 py-10 text-center text-[var(--text-secondary)]">No payments recorded yet.</td></tr>
                   ) : (
                     filteredPayments.map((p) => (
-                      <tr key={p.id} className="hover:bg-[#fbf8f1] dark:hover:bg-[#1c2a45]/50">
+                      <tr key={p.id} className="hover:bg-[var(--surface-hover)]">
                         {receiptTable.isVisible('receipt_number') && (
-                          <td className={`${receiptTable.cellPadClass} font-mono text-[11px] text-[#5b677e] dark:text-[#a8b3c7]`}>{p.receipt_number}</td>
+                          <td className={`${receiptTable.cellPadClass} font-mono text-[11px] text-[var(--text-secondary)]`}>{p.receipt_number}</td>
                         )}
                         {receiptTable.isVisible('date') && (
                           <td className={receiptTable.cellPadClass}>{adToBs(p.payment_date).readable} BS</td>
@@ -2874,8 +3429,8 @@ export function FeesClient({
                             <span
                               className={`inline-block rounded-md px-2 py-0.5 text-[10px] font-bold uppercase ${
                                 p.payment_type === 'Advance'
-                                  ? 'bg-[#e1f3f1] text-[#0d5d56] dark:bg-[#103835] dark:text-[#5eead4]'
-                                  : 'bg-[#e8edf6] text-[#18294a] dark:bg-[#1b2c4d] dark:text-[#93c5fd]'
+                                  ? 'bg-teal-100 text-teal-800 dark:bg-teal-950/60 dark:text-teal-300'
+                                  : 'bg-[#EFF6FF] text-[#123778] dark:bg-[#1E3A5F]/50 dark:text-[#93C5FD]'
                               }`}
                             >
                               {p.payment_type}
@@ -2884,11 +3439,11 @@ export function FeesClient({
                         )}
                         {receiptTable.isVisible('student') && (
                           <td className={receiptTable.cellPadClass}>
-                            <div className="font-bold text-[#18294a] dark:text-[#f4efe4]">{p.student_name}</div>
+                            <div className="font-semibold text-[var(--text-primary)]">{p.student_name}</div>
                           </td>
                         )}
                         {receiptTable.isVisible('invoice_number') && (
-                          <td className={`${receiptTable.cellPadClass} font-mono text-[11px] text-[#5b677e] dark:text-[#a8b3c7]`}>
+                          <td className={`${receiptTable.cellPadClass} font-mono text-[11px] text-[var(--text-secondary)]`}>
                             {p.payment_type === 'Advance' ? 'Advance Deposit' : p.invoice_number}
                           </td>
                         )}
@@ -2945,79 +3500,178 @@ export function FeesClient({
         </div>
       )}
 
-      {/* TAB 5: FEE STRUCTURES */}
+      {/* TAB 5: FLEXIBLE FEE STRUCTURES (Dynamic Categories + Historical Per-Class Rates) */}
       {tab === 'structures' && (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          {classes.map((c) => {
-            const st = getStructureForClass(c.id);
-            return (
-              <Card key={c.id}>
-                <CardHeader>
-                  <div className="flex items-center justify-between">
-                    <CardTitle className="text-[#18294a] dark:text-[#f4efe4]">{c.name}</CardTitle>
-                    <div className="flex items-center gap-1.5">
-                      {Number(st.monthly_tuition_fee || 0) <= 0 && (
-                        <Badge variant="warning">Not Configured</Badge>
+        <div className="space-y-6">
+          {/* Dynamic Fee Categories Management */}
+          <Card>
+            <CardHeader className="flex flex-col gap-3 border-b border-[var(--border)] pb-4 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <CardTitle>Fee Categories</CardTitle>
+                <CardDescription>
+                  Create, rename, enable/disable, or configure recurring &amp; one-time fee heads across all classes
+                </CardDescription>
+              </div>
+              {canEditStructures && (
+                <Button size="sm" onClick={openNewCategoryModal}>
+                  <Plus className="h-4 w-4" /> Add Fee Category
+                </Button>
+              )}
+            </CardHeader>
+            <CardContent className="p-0 overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead>
+                  <tr className="border-b border-[var(--border)] bg-[var(--surface-muted)] text-xs font-semibold uppercase text-[var(--text-secondary)]">
+                    <th className="px-4 py-3">Category Name</th>
+                    <th className="px-4 py-3">Fee Type</th>
+                    <th className="px-4 py-3">Frequency</th>
+                    <th className="px-4 py-3">Scholarship Discount</th>
+                    <th className="px-4 py-3">Status</th>
+                    {canEditStructures && <th className="px-4 py-3 text-right">Actions</th>}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--border)]">
+                  {categories.map((cat) => (
+                    <tr key={cat.id} className="hover:bg-[var(--surface-hover)]">
+                      <td className="px-4 py-3 font-semibold text-[var(--text-primary)]">{cat.name}</td>
+                      <td className="px-4 py-3"><Badge>{cat.fee_type}</Badge></td>
+                      <td className="px-4 py-3"><Badge variant="info">{cat.frequency}</Badge></td>
+                      <td className="px-4 py-3 text-xs">
+                        {cat.is_discountable ? (
+                          <Badge variant="warning">Applicable</Badge>
+                        ) : (
+                          <span className="text-[var(--text-muted)]">Not discounted</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3">
+                        <Badge variant={cat.is_active ? 'success' : 'secondary'}>
+                          {cat.is_active ? 'Enabled' : 'Disabled'}
+                        </Badge>
+                      </td>
+                      {canEditStructures && (
+                        <td className="px-4 py-3 text-right">
+                          <div className="flex justify-end gap-1.5">
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => openEditCategoryModal(cat)}
+                              title="Edit / Rename Category"
+                            >
+                              <Edit2 className="h-3.5 w-3.5" /> Edit
+                            </Button>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => toggleCategoryActive(cat)}
+                              title={cat.is_active ? 'Disable Category' : 'Enable Category'}
+                            >
+                              <Power className="h-3.5 w-3.5" />
+                              {cat.is_active ? 'Disable' : 'Enable'}
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              onClick={() => deleteCategory(cat)}
+                              title="Delete unused category"
+                            >
+                              <Trash2 className="h-4 w-4 text-red-500" />
+                            </Button>
+                          </div>
+                        </td>
                       )}
-                      <Badge>{c.short_code}</Badge>
-                    </div>
-                  </div>
-                  <CardDescription>Default monthly, admission &amp; exam fee rates for {currentSession?.name || 'current session'}</CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-3">
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="mb-1 block text-xs font-bold">Monthly Tuition ({currency})</label>
-                      <Input
-                        type="number"
-                        min={0}
-                        disabled={!canEditStructures}
-                        value={st.monthly_tuition_fee}
-                        onChange={(e) => updateStructureField(c.id, 'monthly_tuition_fee', Number(e.target.value))}
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-xs font-bold">Admission Fee ({currency})</label>
-                      <Input
-                        type="number"
-                        min={0}
-                        disabled={!canEditStructures}
-                        value={st.admission_fee}
-                        onChange={(e) => updateStructureField(c.id, 'admission_fee', Number(e.target.value))}
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-xs font-bold">Other Monthly Charges ({currency})</label>
-                      <Input
-                        type="number"
-                        min={0}
-                        disabled={!canEditStructures}
-                        value={st.other_charges}
-                        onChange={(e) => updateStructureField(c.id, 'other_charges', Number(e.target.value))}
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-xs font-bold">Examination Fee ({currency})</label>
-                      <Input
-                        type="number"
-                        min={0}
-                        disabled={!canEditStructures}
-                        value={st.examination_fee}
-                        onChange={(e) => updateStructureField(c.id, 'examination_fee', Number(e.target.value))}
-                      />
-                    </div>
-                  </div>
-                  {canEditStructures && (
-                    <div className="flex justify-end">
-                      <Button size="sm" onClick={() => saveStructure(c.id)} disabled={saving}>
-                        <Save className="h-4 w-4" /> Save Structure
-                      </Button>
-                    </div>
-                  )}
-                </CardContent>
-              </Card>
-            );
-          })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </CardContent>
+          </Card>
+
+          {/* Historical Academic Year Switcher + Per-Class Fee Matrix */}
+          <Card>
+            <CardHeader className="flex flex-col gap-3 border-b border-[var(--border)] pb-4 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <CardTitle>Class-Wise Fee Structure Matrix</CardTitle>
+                <CardDescription>
+                  Set fee amounts and toggle active components per class and academic year
+                </CardDescription>
+              </div>
+              <div className="flex items-center gap-2">
+                <label className="text-xs font-semibold text-[var(--text-secondary)]">Academic Year:</label>
+                <Select
+                  value={rateSessionId}
+                  onChange={(e) => setRateSessionId(e.target.value)}
+                  className="w-44"
+                >
+                  {sessions.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name} {s.is_current ? '(Active)' : '(Historical)'}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+            </CardHeader>
+            <CardContent className="pt-5">
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                {classes.map((c) => (
+                  <Card key={c.id} className="shadow-[var(--shadow-xs)]">
+                    <CardHeader className="border-b border-[var(--border)] pb-3">
+                      <div className="flex items-center justify-between">
+                        <CardTitle className="text-base">{c.name}</CardTitle>
+                        <Badge variant="info">{c.short_code}</Badge>
+                      </div>
+                      <CardDescription>
+                        Session: {sessions.find((s) => s.id === rateSessionId)?.name || 'Selected'}
+                      </CardDescription>
+                    </CardHeader>
+                    <CardContent className="space-y-3 pt-4">
+                      <div className="space-y-2.5">
+                        {categories.map((cat) => {
+                          const enabled = isRateEnabled(rateSessionId, c.id, cat.id);
+                          const amt = getRateAmount(rateSessionId, c.id, cat);
+                          return (
+                            <div key={cat.id} className="grid grid-cols-12 items-center gap-2">
+                              <label className="col-span-7 flex cursor-pointer items-center gap-2 text-xs font-medium text-[var(--text-primary)]">
+                                <input
+                                  type="checkbox"
+                                  disabled={!canEditStructures}
+                                  checked={enabled}
+                                  onChange={() => toggleMatrixEnabled(rateSessionId, c.id, cat.id)}
+                                  className="h-4 w-4 accent-[#2459C5]"
+                                />
+                                <span className={!enabled || !cat.is_active ? 'line-through opacity-55' : ''}>
+                                  {cat.name}
+                                </span>
+                                <span className="text-[10px] text-[var(--text-muted)]">({cat.fee_type})</span>
+                              </label>
+                              <div className="col-span-5">
+                                <Input
+                                  type="number"
+                                  min={0}
+                                  disabled={!canEditStructures || !enabled}
+                                  value={amt}
+                                  onChange={(e) =>
+                                    updateMatrixAmount(rateSessionId, c.id, cat.id, Number(e.target.value))
+                                  }
+                                  className="h-9 text-right text-xs"
+                                />
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                      {canEditStructures && (
+                        <div className="flex justify-end border-t border-[var(--border)] pt-3">
+                          <Button size="sm" onClick={() => saveClassMatrixRates(c.id)} disabled={saving}>
+                            <Save className="h-4 w-4" /> Save {c.short_code} Rates
+                          </Button>
+                        </div>
+                      )}
+                    </CardContent>
+                  </Card>
+                ))}
+              </div>
+            </CardContent>
+          </Card>
         </div>
       )}
 
@@ -3059,7 +3713,7 @@ export function FeesClient({
                     key={key}
                     type="button"
                     onClick={() => applySingleBillPreset(key)}
-                    className="rounded-md border border-[#c5b9a2] bg-[#efe9db] px-2 py-0.5 text-[10px] font-bold text-[#18294a] hover:border-[#b84a32] hover:text-[#b84a32] dark:border-[#3a4e73] dark:bg-[#1c2a45] dark:text-[#f4efe4] cursor-pointer"
+                    className="rounded-md border border-[var(--border)] bg-[var(--surface-muted)] px-2 py-0.5 text-[10px] font-semibold text-[var(--text-primary)] hover:border-[#2459C5] hover:text-[#2459C5] dark:hover:border-[#4F8CFF] dark:hover:text-[#4F8CFF] cursor-pointer"
                   >
                     {label}
                   </button>
@@ -3090,7 +3744,7 @@ export function FeesClient({
 
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             <div>
-              <label className="mb-1 block text-xs font-bold">Tuition ({currency})</label>
+              <label className="mb-1 block text-xs font-bold">Monthly Fee ({currency})</label>
               <Input type="number" min={0} value={sbTuition} onChange={(e) => setSbTuition(Number(e.target.value))} />
             </div>
             <div>
@@ -3107,7 +3761,7 @@ export function FeesClient({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3 rounded-xl border border-[#ddd4c2] bg-[#fbf8f1] p-3 dark:border-[#2a3a59] dark:bg-[#101a2e]">
+          <div className="grid grid-cols-2 gap-3 rounded-lg border border-[var(--border)] bg-[var(--surface-muted)] p-3">
             <div>
               <label className="mb-1 block text-xs font-bold">Custom Charge Title</label>
               <Input value={sbCustomLabel} onChange={(e) => setSbCustomLabel(e.target.value)} placeholder="e.g. Books / Bus" />
@@ -3135,9 +3789,9 @@ export function FeesClient({
             const sbWillApply = sbApplyAdvance ? Math.min(sbAvailAdv, sbNet) : 0;
             return (
               <div className="space-y-2">
-                <div className="flex items-center justify-between rounded-xl border border-[#ddd4c2] bg-[#efe9db] px-4 py-3 text-sm font-bold dark:border-[#2a3a59] dark:bg-[#1c2a45]">
+                <div className="flex items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--surface-muted)] px-4 py-3 text-sm font-bold">
                   <span>Net Billable Amount:</span>
-                  <span className="text-lg text-[#b84a32] dark:text-[#fca5a5]">{formatNPR(sbNet, currency)}</span>
+                  <span className="text-lg text-[#2459C5] dark:text-[#4F8CFF]">{formatNPR(sbNet, currency)}</span>
                 </div>
                 {sbAvailAdv > 0 && (
                   <label className="flex items-center justify-between rounded-xl border border-teal-200 bg-teal-50/60 p-3 text-xs font-semibold text-teal-800 dark:border-teal-900/50 dark:bg-teal-950/30 dark:text-teal-200">
@@ -3191,7 +3845,7 @@ export function FeesClient({
               </div>
 
               {selectedStudent && (
-                <div className="grid grid-cols-2 gap-2 rounded-xl border border-[#ddd4c2] bg-[#fbf8f1] p-3 text-xs dark:border-[#2a3a59] dark:bg-[#101a2e]">
+                <div className="grid grid-cols-2 gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface-muted)] p-3 text-xs">
                   <div>
                     <span className="text-slate-500">Current Unpaid Dues:</span>
                     <div className="font-bold text-rose-600">{formatNPR(unpaidTotal, currency)}</div>
@@ -3284,10 +3938,10 @@ export function FeesClient({
           const excessAdv = Math.max(0, (Number(payAmount) || 0) - remainingCashDue);
           return (
             <form onSubmit={handleRecordPayment} className="space-y-4">
-              <div className="rounded-xl border border-[#ddd4c2] bg-[#fbf8f1] p-3.5 text-sm dark:border-[#2a3a59] dark:bg-[#101a2e]">
-                <p className="font-bold text-[#18294a] dark:text-[#f4efe4]">{payInvoice.student_name}</p>
+              <div className="rounded-lg border border-[var(--border)] bg-[var(--surface-muted)] p-3.5 text-sm">
+                <p className="font-semibold text-[var(--text-primary)]">{payInvoice.student_name}</p>
                 {payInvoice.invoice_title && (
-                  <p className="text-xs font-semibold text-[#b84a32] dark:text-[#fca5a5]">{payInvoice.invoice_title}</p>
+                  <p className="text-xs font-semibold text-[#2459C5] dark:text-[#4F8CFF]">{payInvoice.invoice_title}</p>
                 )}
                 <p className="text-xs text-slate-500">
                   {getBSMonthName(payInvoice.billing_month_bs)} {payInvoice.billing_year_bs} BS
@@ -3428,252 +4082,53 @@ export function FeesClient({
         })()}
       </Dialog>
 
-      {/* CRESTED RECEIPT PREVIEW MODAL (Matches Panel 6 Mockup!) */}
+      {/* QUARTER-A4 DUAL-COPY RECEIPT PREVIEW MODAL (SCHOOL COPY + PARENT COPY) */}
       <Dialog
         open={Boolean(printPayment) && printMode === 'receipt'}
         onOpenChange={(o) => !o && setPrintPayment(null)}
-        title="Invoice & Receipt Preview"
-        maxWidthClass="max-w-3xl"
+        title="Official Fee Receipt Preview (2 Quarter-A4 Copies per A4 Sheet)"
+        description="Prints SCHOOL COPY (top) and PARENT COPY (bottom) vertically at 105 × 148.5 mm each on one A4 page."
+        maxWidthClass="max-w-4xl"
       >
         {printPayment && (() => {
-          const isAdvance = printPayment.payment_type === 'Advance';
           const currentAdvAvail = studentAdvanceMap.get(printPayment.student_id)?.available || 0;
           const stuMeta = students.find((s) => s.id === printPayment.student_id);
-          const grossSum =
-            printPayment.tuition_amount +
-            printPayment.admission_amount +
-            printPayment.exam_amount +
-            printPayment.other_amount +
-            printPayment.custom_charge_amount;
-          const grossSubtotal = grossSum > 0 ? grossSum : printPayment.invoice_total + printPayment.discount_amount;
+          const sessionName =
+            sessions.find((s) => s.id === currentSession?.id)?.name ||
+            `${printPayment.billing_year_bs || todayBs.year} BS`;
 
           return (
-            <div className="grid grid-cols-1 gap-5 md:grid-cols-12">
-              {/* Left Crested Printable Receipt */}
-              <div
-                id="printable-document"
-                className="space-y-4 rounded-2xl border border-slate-300 bg-white p-6 text-slate-900 shadow-xs md:col-span-9"
-              >
-                {/* Centered School Crest & Header */}
-                <div className="flex flex-col items-center border-b-2 border-[#18294a] pb-4 text-center">
-                  <div className="flex items-center gap-3">
-                    <SchoolCrest size="md" logoUrl={settings?.school_logo_url} />
-                    <div className="text-left sm:text-center">
-                      <h2 className="font-display text-xl font-semibold text-[#18294a]">{schoolTitle}</h2>
-                      <p className="text-xs font-medium text-slate-600">
-                        {settings?.address || 'Tulsipur-6, Dang'}
-                        {settings?.phone ? ` • ${settings.phone}` : ''}
-                      </p>
-                    </div>
-                  </div>
-                  <span
-                    className={`mt-3 inline-block rounded-md px-4 py-1 text-xs font-extrabold uppercase tracking-widest ${
-                      isAdvance ? 'border border-[#0f766e] bg-[#e1f3f1] text-[#0d5d56]' : 'border border-[#b84a32] bg-[#fae6e1] text-[#942e1b]'
-                    }`}
-                  >
-                    {isAdvance ? 'ADVANCE RECEIPT' : 'FEE RECEIPT'}
-                  </span>
-                </div>
-
-                {/* Student & Period Metadata */}
-                <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-xs sm:text-sm">
-                  <div>
-                    <span className="text-slate-500">Student Name : </span>
-                    <strong className="text-[#18294a]">{printPayment.student_name}</strong>
-                  </div>
-                  <div className="text-right">
-                    <span className="text-slate-500">Receipt No : </span>
-                    <strong className="font-mono text-xs">{printPayment.receipt_number}</strong>
-                  </div>
-                  <div>
-                    <span className="text-slate-500">Class : </span>
-                    <strong>{stuMeta?.class_name || '-'}</strong>
-                  </div>
-                  <div className="text-right">
-                    <span className="text-slate-500">Date (BS) : </span>
-                    <strong>{adToBs(printPayment.payment_date).readable} BS</strong>
-                  </div>
-                  <div>
-                    <span className="text-slate-500">Roll No : </span>
-                    <strong>{stuMeta?.roll_number ? String(stuMeta.roll_number).padStart(3, '0') : stuMeta?.student_code || printPayment.student_code}</strong>
-                  </div>
-                  <div className="text-right">
-                    <span className="text-slate-500">{isAdvance ? 'Mode : ' : 'Month : '}</span>
-                    <strong>
-                      {isAdvance
-                        ? printPayment.payment_method
-                        : printPayment.billing_month_bs
-                          ? `${getBSMonthName(printPayment.billing_month_bs)}, ${printPayment.billing_year_bs} BS`
-                          : '-'}
-                    </strong>
-                  </div>
-                  {printPayment.invoice_title && (
-                    <div className="col-span-2 pt-1 text-xs">
-                      <span className="text-slate-500">Bill Title : </span>
-                      <strong>{printPayment.invoice_title}</strong>
-                    </div>
-                  )}
-                </div>
-
-                {/* Particulars Table */}
-                {isAdvance ? (
-                  <table className="w-full border-collapse border border-slate-300 text-sm">
-                    <thead>
-                      <tr className="bg-[#f6f2e9] text-xs font-extrabold uppercase text-[#18294a]">
-                        <th className="border border-slate-300 px-3 py-2 text-left">Particulars</th>
-                        <th className="border border-slate-300 px-3 py-2 text-right">Amount</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      <tr>
-                        <td className="border border-slate-300 px-3 py-2 font-semibold">
-                          Advance Fee Deposit ({printPayment.payment_method}
-                          {printPayment.reference_number ? ` • Ref: ${printPayment.reference_number}` : ''})
-                        </td>
-                        <td className="border border-slate-300 px-3 py-2 text-right font-bold">
-                          {formatNPR(printPayment.amount_paid, currency)}
-                        </td>
-                      </tr>
-                      <tr className="bg-teal-50/70 font-extrabold text-teal-900">
-                        <td className="border border-slate-300 px-3 py-2">Available Advance Credit Balance</td>
-                        <td className="border border-slate-300 px-3 py-2 text-right">
-                          {formatNPR(currentAdvAvail, currency)}
-                        </td>
-                      </tr>
-                    </tbody>
-                  </table>
-                ) : (
-                  <table className="w-full border-collapse border border-slate-300 text-sm">
-                    <thead>
-                      <tr className="bg-[#f6f2e9] text-xs font-extrabold uppercase text-[#18294a]">
-                        <th className="border border-slate-300 px-3 py-2 text-left">Particulars</th>
-                        <th className="border border-slate-300 px-3 py-2 text-right">Amount</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {printPayment.tuition_amount > 0 && (
-                        <tr>
-                          <td className="border border-slate-300 px-3 py-1.5">Monthly Tuition Fee</td>
-                          <td className="border border-slate-300 px-3 py-1.5 text-right">{formatNPR(printPayment.tuition_amount, currency)}</td>
-                        </tr>
-                      )}
-                      {printPayment.admission_amount > 0 && (
-                        <tr>
-                          <td className="border border-slate-300 px-3 py-1.5">Admission Fee</td>
-                          <td className="border border-slate-300 px-3 py-1.5 text-right">{formatNPR(printPayment.admission_amount, currency)}</td>
-                        </tr>
-                      )}
-                      {printPayment.exam_amount > 0 && (
-                        <tr>
-                          <td className="border border-slate-300 px-3 py-1.5">Examination Fee</td>
-                          <td className="border border-slate-300 px-3 py-1.5 text-right">{formatNPR(printPayment.exam_amount, currency)}</td>
-                        </tr>
-                      )}
-                      {printPayment.other_amount > 0 && (
-                        <tr>
-                          <td className="border border-slate-300 px-3 py-1.5">Other Monthly Charges</td>
-                          <td className="border border-slate-300 px-3 py-1.5 text-right">{formatNPR(printPayment.other_amount, currency)}</td>
-                        </tr>
-                      )}
-                      {printPayment.custom_charge_amount > 0 && (
-                        <tr>
-                          <td className="border border-slate-300 px-3 py-1.5">{printPayment.custom_charge_label || 'Custom Charge'}</td>
-                          <td className="border border-slate-300 px-3 py-1.5 text-right">{formatNPR(printPayment.custom_charge_amount, currency)}</td>
-                        </tr>
-                      )}
-                      {grossSum === 0 && (
-                        <tr>
-                          <td className="border border-slate-300 px-3 py-1.5">Gross Fee Subtotal</td>
-                          <td className="border border-slate-300 px-3 py-1.5 text-right">{formatNPR(grossSubtotal, currency)}</td>
-                        </tr>
-                      )}
-                      {printPayment.discount_amount > 0 && (
-                        <tr className="text-amber-800">
-                          <td className="border border-slate-300 px-3 py-1.5">
-                            Scholarship / Discount{printPayment.scholarship_label ? ` (${printPayment.scholarship_label})` : ''}
-                          </td>
-                          <td className="border border-slate-300 px-3 py-1.5 text-right">
-                            - {formatNPR(printPayment.discount_amount, currency)}
-                          </td>
-                        </tr>
-                      )}
-                      {printPayment.invoice_advance_applied > 0 && (
-                        <tr className="text-teal-800">
-                          <td className="border border-slate-300 px-3 py-1.5">Adjusted from Advance</td>
-                          <td className="border border-slate-300 px-3 py-1.5 text-right">
-                            - {formatNPR(printPayment.invoice_advance_applied, currency)}
-                          </td>
-                        </tr>
-                      )}
-                      <tr className="bg-[#f6f2e9] font-extrabold text-[#18294a]">
-                        <td className="border border-slate-300 px-3 py-2">
-                          Total Paid ({printPayment.payment_method}
-                          {printPayment.reference_number ? ` • Ref: ${printPayment.reference_number}` : ''})
-                        </td>
-                        <td className="border border-slate-300 px-3 py-2 text-right">
-                          {formatNPR(printPayment.amount_paid, currency)}
-                        </td>
-                      </tr>
-                      {(printPayment.excess_advance_credited || 0) > 0 && (
-                        <tr className="bg-teal-50 font-semibold text-teal-800">
-                          <td className="border border-slate-300 px-3 py-1.5">Overpayment Credited to Advance</td>
-                          <td className="border border-slate-300 px-3 py-1.5 text-right">
-                            + {formatNPR(printPayment.excess_advance_credited!, currency)}
-                          </td>
-                        </tr>
-                      )}
-                      {printPayment.invoice_balance > 0 && (
-                        <tr>
-                          <td className="border border-slate-300 px-3 py-1.5 text-xs text-slate-600">Remaining Balance Due</td>
-                          <td className="border border-slate-300 px-3 py-1.5 text-right text-xs font-bold text-rose-600">
-                            {formatNPR(printPayment.invoice_balance, currency)}
-                          </td>
-                        </tr>
-                      )}
-                    </tbody>
-                  </table>
-                )}
-
-                <div className="text-xs text-slate-600">
-                  <div>
-                    <strong>In Words:</strong>{' '}
-                    {numberToWordsNPR(printPayment.amount_paid + (printPayment.excess_advance_credited || 0))}
-                  </div>
-                  {printPayment.remarks && (
-                    <div className="mt-0.5"><strong>Remarks:</strong> {printPayment.remarks}</div>
-                  )}
-                </div>
-
-                <div className="pt-6 flex justify-between text-xs text-slate-500">
-                  <div className="w-36 border-t border-slate-400 pt-1 text-center">Parent / Guardian</div>
-                  <div className="w-36 border-t border-slate-400 pt-1 text-center">Accountant</div>
-                </div>
-
-                <p className="pt-1 text-center text-xs italic text-slate-500">
-                  Thank you for your continued support!
-                </p>
+            <div className="print-reset flex flex-col gap-5 lg:flex-row lg:items-start">
+              <div className="print-reset flex-1 overflow-x-auto rounded-[10px] border border-[var(--border)] bg-neutral-100 p-3 dark:bg-[#1E1E1E]">
+                <PrintableReceipt
+                  payment={printPayment}
+                  studentMeta={stuMeta}
+                  academicYearName={sessionName}
+                  settings={settings}
+                  currency={currency}
+                  currentAdvanceAvailable={currentAdvAvail}
+                />
               </div>
 
-              {/* Right Action Rail (Print / Download PDF / Share) */}
-              <div className="no-print flex flex-col gap-2.5 md:col-span-3">
+              <div className="no-print flex shrink-0 flex-col gap-2.5 lg:w-44">
                 <Button onClick={() => window.print()} className="w-full">
                   <Printer className="h-4 w-4" />
-                  Print
+                  Print A4 (2 Copies)
                 </Button>
                 <Button
-                  variant="soft"
+                  variant="secondary"
                   className="w-full"
                   onClick={() => {
-                    toast.info('Choose "Save as PDF" in the print destination to download.');
+                    toast.info('Choose "Save as PDF" and set Margins to None in the print dialog.');
                     window.print();
                   }}
                 >
                   <FileDown className="h-4 w-4" />
-                  Download PDF
+                  Save PDF
                 </Button>
                 <Button variant="outline" className="w-full" onClick={() => handleShareReceipt(printPayment)}>
                   <Share2 className="h-4 w-4" />
-                  Share
+                  Share Details
                 </Button>
               </div>
             </div>
@@ -3689,23 +4144,23 @@ export function FeesClient({
         maxWidthClass="max-w-4xl"
       >
         {activeLedgerStudent && (
-          <div>
+          <div className="print-reset">
             <div className="no-print mb-4 flex justify-end">
               <Button onClick={() => window.print()}>
                 <Printer className="h-4 w-4" /> Print Statement
               </Button>
             </div>
-            <div id="printable-document" className="space-y-4 rounded-xl border border-slate-200 bg-white p-6 text-slate-900">
-              <div className="flex items-center justify-between border-b-2 border-[#18294a] pb-4">
+            <div id="printable-document" className="space-y-4 rounded-[12px] border border-[#E5E7EB] bg-white p-6 text-slate-900">
+              <div className="flex items-center justify-between border-b-2 border-[#123778] pb-4">
                 <div className="flex items-center gap-3">
                   <SchoolCrest size="sm" logoUrl={settings?.school_logo_url} />
                   <div>
-                    <h2 className="font-display text-xl font-semibold text-[#18294a]">{schoolTitle}</h2>
+                    <h2 className="text-xl font-bold text-[#123778]">{schoolTitle}</h2>
                     <p className="text-xs text-slate-500">{settings?.address} • {settings?.phone}</p>
                   </div>
                 </div>
                 <div className="text-right">
-                  <p className="text-xs font-bold uppercase text-[#b84a32]">Student Account Ledger</p>
+                  <p className="text-xs font-bold uppercase text-[#2459C5]">Student Account Ledger</p>
                   <p className="text-xs text-slate-500">Printed: {todayBs.readable} BS</p>
                 </div>
               </div>
@@ -3779,6 +4234,123 @@ export function FeesClient({
             </div>
           </div>
         )}
+      </Dialog>
+
+      {/* Step 3 Explicit Bill Generation Confirmation Dialog */}
+      <Dialog
+        open={confirmGenOpen}
+        onOpenChange={setConfirmGenOpen}
+        title="Confirm Monthly Bill Generation"
+        description="Verify the batch summary below. Financial invoices will only be created after confirmation."
+        maxWidthClass="max-w-md"
+      >
+        <div className="space-y-4">
+          <div className="space-y-2 rounded-[10px] border border-[var(--border)] bg-[var(--surface-muted)] p-4 text-sm">
+            <div className="flex justify-between">
+              <span className="text-[var(--text-secondary)]">Academic Year:</span>
+              <strong className="text-[var(--text-primary)]">
+                {sessions.find((s) => s.id === genSessionId)?.name || `${genYearBs} BS`}
+              </strong>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-[var(--text-secondary)]">Billing Month:</span>
+              <strong className="text-[var(--text-primary)]">
+                {getBSMonthName(genMonthBs)} {genYearBs} BS
+              </strong>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-[var(--text-secondary)]">Students Selected:</span>
+              <strong className="text-[var(--text-primary)]">{bulkPreview.selectedCount}</strong>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-[var(--text-secondary)]">Total Bills to Generate:</span>
+              <strong className="text-[var(--text-primary)]">{bulkPreview.selectedCount}</strong>
+            </div>
+            <div className="flex justify-between border-t border-[var(--border)] pt-2">
+              <span className="font-semibold text-[var(--text-primary)]">Total Bill Amount:</span>
+              <strong className="text-base text-[#2459C5] dark:text-[#4F8CFF]">
+                {formatNPR(bulkPreview.totalNet, currency)}
+              </strong>
+            </div>
+            {bulkPreview.totalAdvanceApplied > 0 && (
+              <div className="flex justify-between text-xs text-teal-700 dark:text-teal-300">
+                <span>Auto-settled from Advance:</span>
+                <strong>-{formatNPR(bulkPreview.totalAdvanceApplied, currency)}</strong>
+              </div>
+            )}
+          </div>
+
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" disabled={saving} onClick={() => setConfirmGenOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="button" disabled={saving || bulkPreview.selectedCount === 0} onClick={confirmGenerateMonthlyInvoices}>
+              <CheckCircle2 className="h-4 w-4" />
+              {saving ? 'Generating Bills...' : 'Confirm & Generate Bills'}
+            </Button>
+          </div>
+        </div>
+      </Dialog>
+
+      {/* Add / Edit Fee Category Dialog */}
+      <Dialog
+        open={catModalOpen}
+        onOpenChange={setCatModalOpen}
+        title={editingCatId ? 'Edit Fee Category' : 'Add New Fee Category'}
+        description="Customize fee names, types, frequency, and whether scholarships apply to this category."
+        maxWidthClass="max-w-md"
+      >
+        <form onSubmit={saveCategory} className="space-y-4">
+          <div>
+            <label className="mb-1 block text-xs font-medium">Category Name *</label>
+            <Input
+              required
+              value={catName}
+              onChange={(e) => setCatName(e.target.value)}
+              placeholder="e.g. Monthly Fee, Computer Lab, Sports"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="mb-1 block text-xs font-medium">Fee Type</label>
+              <Select value={catType} onChange={(e) => setCatType(e.target.value as FeeCategoryType)}>
+                <option value="Monthly">Monthly</option>
+                <option value="Annual">Annual</option>
+                <option value="Admission">Admission</option>
+                <option value="Examination">Examination</option>
+                <option value="Other">Other</option>
+              </Select>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium">Frequency</label>
+              <Select value={catFreq} onChange={(e) => setCatFreq(e.target.value as FeeFrequency)}>
+                <option value="Recurring">Recurring</option>
+                <option value="One-Time">One-Time</option>
+              </Select>
+            </div>
+          </div>
+
+          <label className="flex cursor-pointer items-center gap-2 rounded-[8px] border border-[var(--border)] bg-[var(--surface-muted)] p-3 text-xs font-medium">
+            <input
+              type="checkbox"
+              checked={catDiscountable}
+              onChange={(e) => setCatDiscountable(e.target.checked)}
+              className="h-4 w-4 accent-[#2459C5]"
+            />
+            Percentage scholarships &amp; discounts apply to this fee category
+          </label>
+
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" onClick={() => setCatModalOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={saving}>
+              <Save className="h-4 w-4" />
+              {saving ? 'Saving...' : editingCatId ? 'Update Category' : 'Create Category'}
+            </Button>
+          </div>
+        </form>
       </Dialog>
 
       {!canEditStructures && tab === 'structures' && (
