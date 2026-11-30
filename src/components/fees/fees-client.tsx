@@ -32,6 +32,7 @@ import { Badge } from '@/components/ui/badge';
 import { Dialog } from '@/components/ui/dialog';
 import { BSDatePicker } from '@/components/ui/bs-date-picker';
 import { SchoolCrest } from '@/components/ui/school-crest';
+import { SettlementBar } from '@/components/ui/settlement-bar';
 import {
   TableColumnToggle,
   useTableCustomization,
@@ -1576,24 +1577,24 @@ export function FeesClient({
       {/* Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-start gap-3">
-          <div className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#1d4ed8] text-white shadow-sm">
+          <div className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#18294a] text-[#fffdf8] dark:bg-[#233963]">
             <Wallet className="h-5 w-5" />
           </div>
           <div>
-            <h1 className="text-2xl font-extrabold tracking-tight text-[#0d2a5c] dark:text-white">
+            <h1 className="font-display text-2xl font-semibold tracking-tight text-[#18294a] dark:text-[#f4efe4]">
               Fees &amp; Billing
             </h1>
-            <p className="text-sm text-slate-500 dark:text-slate-400">
+            <p className="text-sm text-[#4e5a70] dark:text-[#a8b3c7]">
               Student ledgers, scholarships, parent advance payments, and printable fee receipts
             </p>
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button variant="outline" onClick={() => openAdvanceModal()}>
-            <Coins className="h-4 w-4 text-teal-600" />
+          <Button variant="indigo" onClick={() => openAdvanceModal()}>
+            <Coins className="h-4 w-4 text-[#e7c986]" />
             Add Advance
           </Button>
-          <Button variant="soft" onClick={() => openSingleBillModal(undefined, false)}>
+          <Button variant="secondary" onClick={() => openSingleBillModal(undefined, false)}>
             <FilePlus2 className="h-4 w-4" />
             Single Bill
           </Button>
@@ -1604,32 +1605,32 @@ export function FeesClient({
         </div>
       </div>
 
-      {/* Pastel Financial Summary Strip */}
+      {/* Lokta Financial Summary Strip */}
       <div className="grid grid-cols-2 gap-3.5 lg:grid-cols-5">
-        <div className="rounded-2xl border border-[#cde0fd] bg-gradient-to-br from-[#eaf2ff] to-white p-4 dark:border-blue-900/50 dark:from-blue-950/40 dark:to-slate-900">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Total Billed</p>
-          <p className="mt-1 text-xl font-extrabold text-[#0d2a5c] dark:text-white">{formatNPR(totalBilled, currency)}</p>
+        <div className="rounded-xl border border-[#ddd4c2] bg-[#fffdf8] p-4 shadow-sheet dark:border-[#2a3a59] dark:bg-[#152036]">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-[#4e5a70] dark:text-[#a8b3c7]">Total Billed</p>
+          <p className="font-display mt-1 text-xl font-semibold tabular-nums text-[#18294a] dark:text-[#f4efe4]">{formatNPR(totalBilled, currency)}</p>
         </div>
-        <div className="rounded-2xl border border-[#dcd0fd] bg-gradient-to-br from-[#f3edff] to-white p-4 dark:border-purple-900/50 dark:from-purple-950/40 dark:to-slate-900">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Scholarships Given</p>
-          <p className="mt-1 text-xl font-extrabold text-purple-700 dark:text-purple-300">{formatNPR(totalDiscounts, currency)}</p>
+        <div className="rounded-xl border border-[#e6cb8e] bg-[#fbf6ea] p-4 shadow-sheet dark:border-[#6e4b10] dark:bg-[#2a1f0a]">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-[#8a4f06] dark:text-[#fcd34d]">Scholarships Given</p>
+          <p className="font-display mt-1 text-xl font-semibold tabular-nums text-[#8a4f06] dark:text-[#fcd34d]">{formatNPR(totalDiscounts, currency)}</p>
         </div>
-        <div className="rounded-2xl border border-[#bfead3] bg-gradient-to-br from-[#e7f9ef] to-white p-4 dark:border-emerald-900/50 dark:from-emerald-950/40 dark:to-slate-900">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Total Collected</p>
-          <p className="mt-1 text-xl font-extrabold text-emerald-700 dark:text-emerald-300">{formatNPR(totalCollected, currency)}</p>
+        <div className="rounded-xl border border-[#b7dfc9] bg-[#eef7f2] p-4 shadow-sheet dark:border-[#1f5c44] dark:bg-[#102b20]">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-[#185c45] dark:text-[#6ee7b7]">Total Collected</p>
+          <p className="font-display mt-1 text-xl font-semibold tabular-nums text-[#1f7a5c] dark:text-[#6ee7b7]">{formatNPR(totalCollected, currency)}</p>
         </div>
-        <div className="rounded-2xl border border-teal-200 bg-gradient-to-br from-teal-50 to-white p-4 dark:border-teal-900/50 dark:from-teal-950/40 dark:to-slate-900">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Advance Held</p>
-          <p className="mt-1 text-xl font-extrabold text-teal-700 dark:text-teal-300">{formatNPR(totalAdvanceHeld, currency)}</p>
+        <div className="rounded-xl border border-[#b2deda] bg-[#ebf7f6] p-4 shadow-sheet dark:border-[#1c5e58] dark:bg-[#0e2d2b]">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-[#0d5d56] dark:text-[#5eead4]">Advance Held</p>
+          <p className="font-display mt-1 text-xl font-semibold tabular-nums text-[#0f766e] dark:text-[#5eead4]">{formatNPR(totalAdvanceHeld, currency)}</p>
         </div>
-        <div className="col-span-2 rounded-2xl border border-rose-200 bg-gradient-to-br from-rose-50 to-white p-4 lg:col-span-1 dark:border-rose-900/50 dark:from-rose-950/40 dark:to-slate-900">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Outstanding Dues</p>
-          <p className="mt-1 text-xl font-extrabold text-rose-600">{formatNPR(totalOutstanding, currency)}</p>
+        <div className="col-span-2 rounded-xl border border-[#e8beb5] bg-[#fcf0ed] p-4 shadow-sheet lg:col-span-1 dark:border-[#6e291d] dark:bg-[#2f1410]">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-[#942e1b] dark:text-[#fca5a5]">Outstanding Dues</p>
+          <p className="font-display mt-1 text-xl font-semibold tabular-nums text-[#b84a32] dark:text-[#fca5a5]">{formatNPR(totalOutstanding, currency)}</p>
         </div>
       </div>
 
       {/* Clean Underline Navigation Tabs */}
-      <div className="flex flex-wrap gap-1 border-b border-[#d9e4f5] dark:border-slate-800">
+      <div className="flex flex-wrap gap-1 border-b border-[#ddd4c2] dark:border-[#2a3a59]">
         {(
           [
             ['ledger', 'Student Ledger', BookOpenCheck],
@@ -1647,8 +1648,8 @@ export function FeesClient({
               onClick={() => setTab(key)}
               className={`flex items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-bold transition cursor-pointer ${
                 active
-                  ? 'border-[#1d4ed8] text-[#1d4ed8] dark:border-blue-400 dark:text-blue-400'
-                  : 'border-transparent text-slate-500 hover:text-[#0d2a5c] dark:hover:text-slate-200'
+                  ? 'border-[#b84a32] text-[#b84a32] dark:border-[#fca5a5] dark:text-[#fca5a5]'
+                  : 'border-transparent text-[#4e5a70] hover:text-[#18294a] dark:text-[#a8b3c7] dark:hover:text-[#f4efe4]'
               }`}
             >
               <Icon className="h-4 w-4" />
@@ -1663,9 +1664,9 @@ export function FeesClient({
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
           {/* Left Pane: Student Accounts Directory */}
           <Card className="flex flex-col overflow-hidden lg:col-span-4 lg:max-h-[780px]">
-            <div className="space-y-3 border-b border-slate-100 p-4 dark:border-slate-800">
+            <div className="space-y-3 border-b border-[#ddd4c2] p-4 dark:border-[#2a3a59]">
               <div className="flex items-center justify-between gap-2">
-                <h3 className="text-sm font-extrabold tracking-tight text-[#0d2a5c] dark:text-white">
+                <h3 className="font-display text-sm font-semibold tracking-tight text-[#18294a] dark:text-[#f4efe4]">
                   Student Accounts
                 </h3>
                 <div className="flex items-center gap-1">
@@ -1674,8 +1675,8 @@ export function FeesClient({
                     onClick={() => setLedgerAdvanceOnly((v) => !v)}
                     className={`rounded-full px-2 py-0.5 text-[10px] font-bold transition cursor-pointer ${
                       ledgerAdvanceOnly
-                        ? 'bg-teal-600 text-white'
-                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300'
+                        ? 'bg-[#0f766e] text-[#fffdf8]'
+                        : 'bg-[#efe9db] text-[#4e5a70] hover:bg-[#e5dcc9] dark:bg-[#1c2a45] dark:text-[#a8b3c7]'
                     }`}
                   >
                     {ledgerAdvanceOnly ? 'Advance ✓' : 'Advance'}
@@ -1685,8 +1686,8 @@ export function FeesClient({
                     onClick={() => setLedgerDueOnly((v) => !v)}
                     className={`rounded-full px-2 py-0.5 text-[10px] font-bold transition cursor-pointer ${
                       ledgerDueOnly
-                        ? 'bg-rose-600 text-white'
-                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300'
+                        ? 'bg-[#b84a32] text-[#fffdf8]'
+                        : 'bg-[#efe9db] text-[#4e5a70] hover:bg-[#e5dcc9] dark:bg-[#1c2a45] dark:text-[#a8b3c7]'
                     }`}
                   >
                     {ledgerDueOnly ? 'Due ✓' : 'Due'}
@@ -1694,7 +1695,7 @@ export function FeesClient({
                 </div>
               </div>
               <div className="relative">
-                <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[#68738a]" />
                 <Input
                   value={ledgerSearch}
                   onChange={(e) => setLedgerSearch(e.target.value)}
@@ -1708,8 +1709,8 @@ export function FeesClient({
                   onClick={() => setLedgerClassFilter('ALL')}
                   className={`rounded-lg px-2 py-1 text-[11px] font-bold cursor-pointer ${
                     ledgerClassFilter === 'ALL'
-                      ? 'bg-[#1d4ed8] text-white'
-                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300'
+                      ? 'bg-[#18294a] text-[#fffdf8]'
+                      : 'bg-[#efe9db] text-[#4e5a70] hover:bg-[#e5dcc9] dark:bg-[#1c2a45] dark:text-[#a8b3c7]'
                   }`}
                 >
                   All
@@ -1721,8 +1722,8 @@ export function FeesClient({
                     onClick={() => setLedgerClassFilter(c.id)}
                     className={`rounded-lg px-2 py-1 text-[11px] font-bold cursor-pointer ${
                       ledgerClassFilter === c.id
-                        ? 'bg-[#1d4ed8] text-white'
-                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300'
+                        ? 'bg-[#18294a] text-[#fffdf8]'
+                        : 'bg-[#efe9db] text-[#4e5a70] hover:bg-[#e5dcc9] dark:bg-[#1c2a45] dark:text-[#a8b3c7]'
                     }`}
                   >
                     {c.short_code}
@@ -1731,7 +1732,7 @@ export function FeesClient({
               </div>
             </div>
 
-            <div className="flex-1 divide-y divide-slate-100 overflow-y-auto dark:divide-slate-800">
+            <div className="flex-1 divide-y divide-[#ddd4c2] overflow-y-auto dark:divide-[#2a3a59]">
               {ledgerStudentsFiltered.length === 0 ? (
                 <div className="p-8 text-center text-xs text-slate-400">
                   No students match your filters.
@@ -1748,15 +1749,15 @@ export function FeesClient({
                       onClick={() => setLedgerStudentId(s.id)}
                       className={`flex w-full items-center justify-between gap-2 px-4 py-3 text-left transition cursor-pointer ${
                         active
-                          ? 'border-l-4 border-l-[#1d4ed8] bg-[#eff6ff] dark:bg-blue-950/40'
-                          : 'hover:bg-slate-50 dark:hover:bg-slate-800/40'
+                          ? 'bg-[#fae6e1]/60 ring-1 ring-inset ring-[#b84a32]/50 dark:bg-[#3b1812]/60 dark:ring-[#c8563d]/50'
+                          : 'hover:bg-[#fbf8f1] dark:hover:bg-[#1c2a45]/60'
                       }`}
                     >
                       <div className="min-w-0">
-                        <p className="truncate text-sm font-bold text-[#0d2a5c] dark:text-white">
+                        <p className="truncate text-sm font-bold text-[#18294a] dark:text-[#f4efe4]">
                           {s.full_name}
                         </p>
-                        <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
+                        <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-[#4e5a70] dark:text-[#a8b3c7]">
                           <span>{s.class_name}</span>
                           {s.discount_type !== 'None' && s.discount_value > 0 && (
                             <span className="rounded bg-amber-100 px-1.5 py-0.2 text-[10px] font-bold text-amber-800 dark:bg-amber-950 dark:text-amber-300">
@@ -1797,10 +1798,10 @@ export function FeesClient({
             {activeLedgerStudent ? (
               <Card className="p-5 sm:p-6">
                 {/* Ledger Title Row */}
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4 dark:border-slate-800">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#ddd4c2] pb-4 dark:border-[#2a3a59]">
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
-                      <h2 className="text-lg font-extrabold text-[#0d2a5c] dark:text-white sm:text-xl">
+                      <h2 className="font-display text-lg font-semibold text-[#18294a] dark:text-[#f4efe4] sm:text-xl">
                         Student Ledger — {activeLedgerStudent.full_name}
                       </h2>
                       <Badge>{activeLedgerStudent.class_name}</Badge>
@@ -1855,38 +1856,54 @@ export function FeesClient({
                   </div>
                 </div>
 
-                {/* Top Pastel Summary Cards + Right Payment Actions Rail */}
+                {/* Lokta Summary Cards + Payment Actions Rail */}
                 <div className="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-12">
-                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 xl:col-span-8">
-                    <div className="rounded-2xl border border-[#cde0fd] bg-[#eef5ff] p-3.5 dark:border-blue-900/50 dark:bg-blue-950/30">
-                      <p className="text-[11px] font-bold text-[#1d4ed8] dark:text-blue-300">Total Billed</p>
-                      <p className="mt-1 text-lg font-extrabold text-[#0d2a5c] dark:text-white">
-                        {formatNPR(ledgerTotals.dr, currency)}
-                      </p>
+                  <div className="space-y-3 xl:col-span-8">
+                    <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                      <div className="rounded-xl border border-[#ddd4c2] bg-[#fbf8f1] p-3.5 dark:border-[#2a3a59] dark:bg-[#101a2e]">
+                        <p className="text-[11px] font-bold text-[#4e5a70] dark:text-[#a8b3c7]">Total Billed</p>
+                        <p className="mt-1 text-lg font-bold tabular-nums text-[#18294a] dark:text-[#f4efe4]">
+                          {formatNPR(ledgerTotals.dr, currency)}
+                        </p>
+                      </div>
+                      <div className="rounded-xl border border-[#b7dfc9] bg-[#eef7f2] p-3.5 dark:border-[#1f5c44] dark:bg-[#102b20]">
+                        <p className="text-[11px] font-bold text-[#185c45] dark:text-[#6ee7b7]">Total Paid</p>
+                        <p className="mt-1 text-lg font-bold tabular-nums text-[#1f7a5c] dark:text-[#6ee7b7]">
+                          {formatNPR(ledgerTotals.cr, currency)}
+                        </p>
+                      </div>
+                      <div className="rounded-xl border border-[#b2deda] bg-[#ebf7f6] p-3.5 dark:border-[#1c5e58] dark:bg-[#0e2d2b]">
+                        <p className="text-[11px] font-bold text-[#0d5d56] dark:text-[#5eead4]">Advance Credit</p>
+                        <p className="mt-1 text-lg font-bold tabular-nums text-[#0f766e] dark:text-[#5eead4]">
+                          {formatNPR(activeStudentAdvance.available, currency)}
+                        </p>
+                      </div>
+                      <div className="rounded-xl border border-[#e8beb5] bg-[#fcf0ed] p-3.5 dark:border-[#6e291d] dark:bg-[#2f1410]">
+                        <p className="text-[11px] font-bold text-[#942e1b] dark:text-[#fca5a5]">Outstanding</p>
+                        <p className="mt-1 text-lg font-bold tabular-nums text-[#b84a32] dark:text-[#fca5a5]">
+                          {formatNPR(ledgerTotals.unpaidDues, currency)}
+                        </p>
+                      </div>
                     </div>
-                    <div className="rounded-2xl border border-[#bfead3] bg-[#eafaf1] p-3.5 dark:border-emerald-900/50 dark:bg-emerald-950/30">
-                      <p className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300">Total Paid</p>
-                      <p className="mt-1 text-lg font-extrabold text-emerald-700 dark:text-emerald-300">
-                        {formatNPR(ledgerTotals.cr, currency)}
-                      </p>
-                    </div>
-                    <div className="rounded-2xl border border-teal-200 bg-teal-50/80 p-3.5 dark:border-teal-900/50 dark:bg-teal-950/30">
-                      <p className="text-[11px] font-bold text-teal-700 dark:text-teal-300">Advance Credit</p>
-                      <p className="mt-1 text-lg font-extrabold text-teal-700 dark:text-teal-300">
-                        {formatNPR(activeStudentAdvance.available, currency)}
-                      </p>
-                    </div>
-                    <div className="rounded-2xl border border-rose-200 bg-rose-50/80 p-3.5 dark:border-rose-900/50 dark:bg-rose-950/30">
-                      <p className="text-[11px] font-bold text-rose-700 dark:text-rose-300">Outstanding</p>
-                      <p className="mt-1 text-lg font-extrabold text-rose-600">
-                        {formatNPR(ledgerTotals.unpaidDues, currency)}
-                      </p>
-                    </div>
+
+                    <SettlementBar
+                      gross={ledgerTotals.dr + ledgerTotals.disc}
+                      discount={ledgerTotals.disc}
+                      paidCash={Math.max(
+                        0,
+                        ledgerTotals.dr -
+                          ledgerTotals.unpaidDues -
+                          studentInvoices.reduce((s, i) => s + i.advance_applied, 0)
+                      )}
+                      advanceApplied={studentInvoices.reduce((s, i) => s + i.advance_applied, 0)}
+                      balanceDue={ledgerTotals.unpaidDues}
+                      advanceCreditHeld={activeStudentAdvance.available}
+                    />
                   </div>
 
-                  {/* Payment Actions Rail (Matches Panel 5 Mockup!) */}
-                  <div className="rounded-2xl border border-[#e3ecfa] bg-[#f8faff] p-3.5 dark:border-slate-800 dark:bg-slate-800/50 xl:col-span-4">
-                    <p className="mb-2 text-xs font-extrabold text-[#0d2a5c] dark:text-white">Payment Actions</p>
+                  {/* Payment Actions Rail */}
+                  <div className="rounded-xl border border-[#ddd4c2] bg-[#fbf8f1] p-3.5 dark:border-[#2a3a59] dark:bg-[#101a2e] xl:col-span-4">
+                    <p className="mb-2 text-xs font-bold text-[#18294a] dark:text-[#f4efe4]">Payment Actions</p>
                     <div className="space-y-2">
                       <Button
                         size="sm"
@@ -1907,7 +1924,7 @@ export function FeesClient({
                       </Button>
                       <Button
                         size="sm"
-                        variant="soft"
+                        variant="secondary"
                         className="w-full"
                         onClick={() => openSingleBillModal(activeLedgerStudent.id, true)}
                       >
@@ -1920,7 +1937,7 @@ export function FeesClient({
                         className="w-full"
                         onClick={() => openAdvanceModal(activeLedgerStudent.id)}
                       >
-                        <Coins className="h-3.5 w-3.5 text-teal-600" />
+                        <Coins className="h-3.5 w-3.5 text-[#0f766e]" />
                         Add Advance
                       </Button>
                     </div>
@@ -1928,15 +1945,15 @@ export function FeesClient({
                 </div>
 
                 {/* Transactions | Summary Sub-Tabs */}
-                <div className="mt-5 flex items-center justify-between border-b border-slate-200 dark:border-slate-800">
+                <div className="mt-5 flex items-center justify-between border-b border-[#ddd4c2] dark:border-[#2a3a59]">
                   <div className="flex gap-4">
                     <button
                       type="button"
                       onClick={() => setLedgerSubTab('transactions')}
-                      className={`border-b-2 pb-2.5 text-xs font-extrabold transition cursor-pointer ${
+                      className={`border-b-2 pb-2.5 text-xs font-bold transition cursor-pointer ${
                         ledgerSubTab === 'transactions'
-                          ? 'border-[#1d4ed8] text-[#1d4ed8]'
-                          : 'border-transparent text-slate-500 hover:text-slate-800'
+                          ? 'border-[#b84a32] text-[#b84a32] dark:text-[#fca5a5]'
+                          : 'border-transparent text-[#4e5a70] hover:text-[#18294a] dark:text-[#a8b3c7]'
                       }`}
                     >
                       Transactions ({ledgerEntries.length})
@@ -1944,10 +1961,10 @@ export function FeesClient({
                     <button
                       type="button"
                       onClick={() => setLedgerSubTab('summary')}
-                      className={`border-b-2 pb-2.5 text-xs font-extrabold transition cursor-pointer ${
+                      className={`border-b-2 pb-2.5 text-xs font-bold transition cursor-pointer ${
                         ledgerSubTab === 'summary'
-                          ? 'border-[#1d4ed8] text-[#1d4ed8]'
-                          : 'border-transparent text-slate-500 hover:text-slate-800'
+                          ? 'border-[#b84a32] text-[#b84a32] dark:text-[#fca5a5]'
+                          : 'border-transparent text-[#4e5a70] hover:text-[#18294a] dark:text-[#a8b3c7]'
                       }`}
                     >
                       Summary
@@ -1978,10 +1995,10 @@ export function FeesClient({
                     </div>
                   </div>
                 ) : (
-                  <div className="mt-3 overflow-x-auto rounded-xl border border-[#e5edf9] dark:border-slate-800">
+                  <div className="mt-3 overflow-x-auto rounded-xl border border-[#ddd4c2] dark:border-[#2a3a59]">
                     <table className="w-full text-left text-sm">
                       <thead>
-                        <tr className="border-b border-[#e5edf9] bg-[#f6f9ff] text-xs font-bold text-slate-600 dark:border-slate-800 dark:bg-slate-800/50 dark:text-slate-300">
+                        <tr className="border-b border-[#ddd4c2] bg-[#efe9db] text-xs font-bold uppercase text-[#18294a] dark:border-[#2a3a59] dark:bg-[#1c2a45] dark:text-[#e6dfd1]">
                           {ledgerTable.isVisible('date') && <th className={ledgerTable.cellPadClass}>Date (BS)</th>}
                           {ledgerTable.isVisible('type') && <th className={ledgerTable.cellPadClass}>Type</th>}
                           {ledgerTable.isVisible('ref') && <th className={ledgerTable.cellPadClass}>Ref / ID</th>}
@@ -2003,21 +2020,21 @@ export function FeesClient({
                           </tr>
                         ) : (
                           ledgerEntries.map((entry) => (
-                            <tr key={entry.id} className="hover:bg-[#f8fbff] dark:hover:bg-slate-800/30">
+                            <tr key={entry.id} className="hover:bg-[#fbf8f1] dark:hover:bg-[#1c2a45]/50">
                               {ledgerTable.isVisible('date') && (
-                                <td className={`${ledgerTable.cellPadClass} text-xs font-medium text-slate-600 dark:text-slate-300`}>
+                                <td className={`${ledgerTable.cellPadClass} text-xs font-medium text-[#4e5a70] dark:text-[#a8b3c7]`}>
                                   {adToBs(entry.dateAd).readable} BS
                                 </td>
                               )}
                               {ledgerTable.isVisible('type') && (
                                 <td className={ledgerTable.cellPadClass}>
                                   <span
-                                    className={`inline-block w-fit rounded-full px-2 py-0.5 text-[10px] font-extrabold uppercase ${
+                                    className={`inline-block w-fit rounded-md px-2 py-0.5 text-[10px] font-bold uppercase ${
                                       entry.paymentRef?.payment_type === 'Advance'
-                                        ? 'bg-teal-100 text-teal-700 dark:bg-teal-950 dark:text-teal-300'
+                                        ? 'bg-[#e1f3f1] text-[#0d5d56] dark:bg-[#103835] dark:text-[#5eead4]'
                                         : entry.paymentRef
-                                          ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300'
-                                          : 'bg-blue-100 text-[#1d4ed8] dark:bg-blue-950 dark:text-blue-300'
+                                          ? 'bg-[#e4f3ec] text-[#185c45] dark:bg-[#133528] dark:text-[#6ee7b7]'
+                                          : 'bg-[#e8edf6] text-[#18294a] dark:bg-[#1b2c4d] dark:text-[#93c5fd]'
                                     }`}
                                   >
                                     {entry.paymentRef?.payment_type === 'Advance'
@@ -2088,7 +2105,7 @@ export function FeesClient({
                                           setPrintPayment(entry.paymentRef!);
                                         }}
                                       >
-                                        <Printer className="h-3.5 w-3.5 text-[#1d4ed8]" />
+                                        <Printer className="h-3.5 w-3.5 text-[#18294a] dark:text-[#e6dfd1]" />
                                       </Button>
                                     )}
                                     {canDeleteBilling && (entry.paymentRef || entry.invoiceRef) && (
@@ -2132,38 +2149,38 @@ export function FeesClient({
           {/* Header + 1 Select → 2 Review → 3 Confirm Stepper */}
           <div className="flex flex-col gap-4 border-b border-slate-100 pb-4 dark:border-slate-800 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <h2 className="text-lg font-extrabold text-[#0d2a5c] dark:text-white">
+              <h2 className="font-display text-lg font-semibold text-[#18294a] dark:text-[#f4efe4]">
                 Generate Monthly &amp; Custom Bills
               </h2>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-[#4e5a70] dark:text-[#a8b3c7]">
                 Create bills for all classes or an individual student with customizable titles, exam fees, and advance auto-settlement
               </p>
             </div>
 
             <div className="flex items-center gap-2 text-xs font-bold">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#1d4ed8] px-3 py-1 text-white">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#18294a] px-3 py-1 text-[#fffdf8]">
                 <span>1</span> Select
               </span>
-              <span className="h-0.5 w-5 bg-blue-200" />
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#eff6ff] px-3 py-1 text-[#1d4ed8]">
+              <span className="h-0.5 w-5 bg-[#c5b9a2]" />
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#efe9db] px-3 py-1 text-[#18294a]">
                 <span>2</span> Review
               </span>
-              <span className="h-0.5 w-5 bg-slate-200" />
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1 text-slate-500">
+              <span className="h-0.5 w-5 bg-[#ddd4c2]" />
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#fbf8f1] px-3 py-1 text-[#4e5a70]">
                 <span>3</span> Confirm
               </span>
             </div>
           </div>
 
           {/* Bulk Generation | Single Bill Underline Switch */}
-          <div className="mt-4 flex gap-5 border-b border-slate-200 dark:border-slate-800">
+          <div className="mt-4 flex gap-5 border-b border-[#ddd4c2] dark:border-[#2a3a59]">
             <button
               type="button"
               onClick={() => setGenMode('bulk')}
-              className={`border-b-2 pb-2.5 text-sm font-extrabold transition cursor-pointer ${
+              className={`border-b-2 pb-2.5 text-sm font-bold transition cursor-pointer ${
                 genMode === 'bulk'
-                  ? 'border-[#1d4ed8] text-[#1d4ed8]'
-                  : 'border-transparent text-slate-500 hover:text-slate-800'
+                  ? 'border-[#b84a32] text-[#b84a32] dark:text-[#fca5a5]'
+                  : 'border-transparent text-[#4e5a70] hover:text-[#18294a] dark:text-[#a8b3c7]'
               }`}
             >
               Bulk Generation
@@ -2171,10 +2188,10 @@ export function FeesClient({
             <button
               type="button"
               onClick={() => setGenMode('single')}
-              className={`border-b-2 pb-2.5 text-sm font-extrabold transition cursor-pointer ${
+              className={`border-b-2 pb-2.5 text-sm font-bold transition cursor-pointer ${
                 genMode === 'single'
-                  ? 'border-[#1d4ed8] text-[#1d4ed8]'
-                  : 'border-transparent text-slate-500 hover:text-slate-800'
+                  ? 'border-[#b84a32] text-[#b84a32] dark:text-[#fca5a5]'
+                  : 'border-transparent text-[#4e5a70] hover:text-[#18294a] dark:text-[#a8b3c7]'
               }`}
             >
               Single Bill
@@ -2184,8 +2201,8 @@ export function FeesClient({
           {genMode === 'bulk' ? (
             <form onSubmit={generateMonthlyInvoices} className="mt-5 grid grid-cols-1 gap-6 lg:grid-cols-12">
               {/* Left: Select Criteria */}
-              <div className="space-y-4 rounded-2xl border border-[#e3ecfa] bg-[#f9fbff] p-5 dark:border-slate-800 dark:bg-slate-800/40 lg:col-span-5">
-                <h3 className="text-sm font-extrabold text-[#0d2a5c] dark:text-white">Select Criteria</h3>
+              <div className="space-y-4 rounded-xl border border-[#ddd4c2] bg-[#fbf8f1] p-5 dark:border-[#2a3a59] dark:bg-[#101a2e] lg:col-span-5">
+                <h3 className="font-display text-sm font-semibold text-[#18294a] dark:text-[#f4efe4]">Select Criteria</h3>
 
                 <div>
                   <label className="mb-1 block text-xs font-bold">Bill Title *</label>
@@ -2346,9 +2363,9 @@ export function FeesClient({
 
               {/* Right: Class-by-Class Live Preview Table */}
               <div className="space-y-4 lg:col-span-7">
-                <div className="rounded-2xl border border-[#dde7f5] bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+                <div className="rounded-xl border border-[#ddd4c2] bg-[#fffdf8] p-5 dark:border-[#2a3a59] dark:bg-[#152036]">
                   <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                    <h3 className="text-sm font-extrabold text-[#0d2a5c] dark:text-white">
+                    <h3 className="font-display text-sm font-semibold text-[#18294a] dark:text-[#f4efe4]">
                       Preview ({bulkPreview.readyCount} Students Ready to Bill)
                     </h3>
                     {genSkipExisting && bulkPreview.alreadyBilledCount > 0 && (
@@ -2358,10 +2375,10 @@ export function FeesClient({
                     )}
                   </div>
 
-                  <div className="overflow-x-auto rounded-xl border border-[#e5edf9] dark:border-slate-800">
+                  <div className="overflow-x-auto rounded-xl border border-[#ddd4c2] dark:border-[#2a3a59]">
                     <table className="w-full text-left text-xs sm:text-sm">
                       <thead>
-                        <tr className="border-b border-[#e5edf9] bg-[#f6f9ff] text-xs font-bold text-slate-600 dark:border-slate-800 dark:bg-slate-800/60">
+                        <tr className="border-b border-[#ddd4c2] bg-[#efe9db] text-xs font-bold text-[#18294a] dark:border-[#2a3a59] dark:bg-[#1c2a45] dark:text-[#e6dfd1]">
                           <th className="px-3.5 py-2.5">Class</th>
                           <th className="px-3.5 py-2.5 text-center">Students</th>
                           <th className="px-3.5 py-2.5 text-right">Base Fee</th>
@@ -2369,25 +2386,25 @@ export function FeesClient({
                           <th className="px-3.5 py-2.5 text-right">Net Total</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                      <tbody className="divide-y divide-[#ddd4c2] dark:divide-[#2a3a59]">
                         {bulkPreview.classBreakdown.map((row) => (
                           <tr key={row.classId}>
-                            <td className="px-3.5 py-2.5 font-bold text-[#0d2a5c] dark:text-white">{row.className}</td>
+                            <td className="px-3.5 py-2.5 font-bold text-[#18294a] dark:text-[#f4efe4]">{row.className}</td>
                             <td className="px-3.5 py-2.5 text-center font-semibold">{row.studentCount}</td>
-                            <td className="px-3.5 py-2.5 text-right text-slate-600 dark:text-slate-300">
+                            <td className="px-3.5 py-2.5 text-right text-[#4e5a70] dark:text-[#a8b3c7]">
                               {formatNPR(row.grossSum, currency)}
                             </td>
-                            <td className="px-3.5 py-2.5 text-right text-amber-600">
+                            <td className="px-3.5 py-2.5 text-right text-[#a96209] dark:text-[#fcd34d]">
                               {row.discountSum > 0 ? `- ${formatNPR(row.discountSum, currency)}` : formatNPR(0, currency)}
                             </td>
-                            <td className="px-3.5 py-2.5 text-right font-extrabold text-[#0d2a5c] dark:text-white">
+                            <td className="px-3.5 py-2.5 text-right font-bold text-[#18294a] dark:text-[#f4efe4]">
                               {formatNPR(row.netSum, currency)}
                             </td>
                           </tr>
                         ))}
                       </tbody>
                       <tfoot>
-                        <tr className="border-t-2 border-slate-200 bg-[#f8faff] font-extrabold dark:border-slate-700 dark:bg-slate-800/50">
+                        <tr className="border-t-2 border-[#c5b9a2] bg-[#fbf8f1] font-bold dark:border-[#3a4e73] dark:bg-[#1c2a45]">
                           <td className="px-3.5 py-2.5">Total</td>
                           <td className="px-3.5 py-2.5 text-center">
                             {bulkPreview.classBreakdown.reduce((s, r) => s + r.studentCount, 0)}
@@ -2395,10 +2412,10 @@ export function FeesClient({
                           <td className="px-3.5 py-2.5 text-right">
                             {formatNPR(bulkPreview.classBreakdown.reduce((s, r) => s + r.grossSum, 0), currency)}
                           </td>
-                          <td className="px-3.5 py-2.5 text-right text-amber-600">
+                          <td className="px-3.5 py-2.5 text-right text-[#a96209] dark:text-[#fcd34d]">
                             {formatNPR(bulkPreview.classBreakdown.reduce((s, r) => s + r.discountSum, 0), currency)}
                           </td>
-                          <td className="px-3.5 py-2.5 text-right text-[#1d4ed8]">
+                          <td className="px-3.5 py-2.5 text-right text-[#b84a32] dark:text-[#fca5a5]">
                             {formatNPR(bulkPreview.classBreakdown.reduce((s, r) => s + r.netSum, 0), currency)}
                           </td>
                         </tr>
@@ -2471,7 +2488,7 @@ export function FeesClient({
                           key={key}
                           type="button"
                           onClick={() => applySingleBillPreset(key)}
-                          className="rounded-md border border-blue-200 bg-[#eff6ff] px-2 py-0.5 text-[10px] font-bold text-[#1d4ed8] transition hover:bg-blue-100 cursor-pointer"
+                          className="rounded-md border border-[#c5b9a2] bg-[#efe9db] px-2 py-0.5 text-[10px] font-bold text-[#18294a] transition hover:border-[#b84a32] hover:text-[#b84a32] dark:border-[#3a4e73] dark:bg-[#1c2a45] dark:text-[#f4efe4] cursor-pointer"
                         >
                           {label}
                         </button>
@@ -2524,7 +2541,7 @@ export function FeesClient({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3 rounded-xl border border-[#dde7f5] bg-[#f8faff] p-3.5 dark:border-slate-800 dark:bg-slate-800/40">
+                <div className="grid grid-cols-2 gap-3 rounded-xl border border-[#ddd4c2] bg-[#fbf8f1] p-3.5 dark:border-[#2a3a59] dark:bg-[#101a2e]">
                   <div>
                     <label className="mb-1 block text-xs font-bold">Custom Charge Title</label>
                     <Input
@@ -2571,22 +2588,30 @@ export function FeesClient({
                   const sbDueAfterAdv = Math.max(0, sbNet - sbWillApply);
                   const selStu = students.find((s) => s.id === sbStudentId);
                   return (
-                    <div className="space-y-4 rounded-2xl border border-[#dde7f5] bg-[#f8faff] p-5 dark:border-slate-800 dark:bg-slate-800/40">
-                      <h3 className="text-sm font-extrabold text-[#0d2a5c] dark:text-white">Single Bill Preview</h3>
-                      <div className="rounded-xl bg-white p-4 text-xs space-y-2 border border-slate-100 dark:border-slate-800 dark:bg-slate-900">
-                        <div className="font-bold text-sm text-[#0d2a5c] dark:text-white">{sbTitle || 'Custom Bill'}</div>
-                        <div className="text-slate-500">
+                    <div className="space-y-4 rounded-xl border border-[#ddd4c2] bg-[#fbf8f1] p-5 dark:border-[#2a3a59] dark:bg-[#101a2e]">
+                      <h3 className="font-display text-sm font-semibold text-[#18294a] dark:text-[#f4efe4]">Single Bill Preview</h3>
+                      <div className="space-y-2 rounded-xl border border-[#ddd4c2] bg-[#fffdf8] p-4 text-xs dark:border-[#2a3a59] dark:bg-[#152036]">
+                        <div className="font-bold text-sm text-[#18294a] dark:text-[#f4efe4]">{sbTitle || 'Custom Bill'}</div>
+                        <div className="text-[#4e5a70] dark:text-[#a8b3c7]">
                           {selStu ? `${selStu.full_name} (${selStu.class_name})` : 'Select a student'} • {getBSMonthName(sbMonthBs)} {sbYearBs} BS
                         </div>
-                        <div className="border-t border-slate-100 pt-2 space-y-1.5 dark:border-slate-800">
+                        <div className="space-y-1.5 border-t border-[#ddd4c2] pt-2 dark:border-[#2a3a59]">
                           <div className="flex justify-between"><span>Gross Charges:</span><strong>{formatNPR(sbGross, currency)}</strong></div>
-                          <div className="flex justify-between text-amber-700"><span>Scholarship / Discount:</span><strong>- {formatNPR(sbDiscount, currency)}</strong></div>
-                          <div className="flex justify-between border-t border-slate-100 pt-1.5 text-sm font-extrabold text-[#1d4ed8] dark:border-slate-800">
+                          <div className="flex justify-between text-[#a96209] dark:text-[#fcd34d]"><span>Scholarship / Discount:</span><strong>- {formatNPR(sbDiscount, currency)}</strong></div>
+                          <div className="flex justify-between border-t border-[#ddd4c2] pt-1.5 text-sm font-bold text-[#b84a32] dark:border-[#2a3a59] dark:text-[#fca5a5]">
                             <span>Net Billable Amount:</span>
                             <span>{formatNPR(sbNet, currency)}</span>
                           </div>
                         </div>
                       </div>
+                      <SettlementBar
+                        gross={sbGross}
+                        discount={sbDiscount}
+                        paidCash={0}
+                        advanceApplied={sbWillApply}
+                        balanceDue={sbDueAfterAdv}
+                        advanceCreditHeld={sbAvailAdv}
+                      />
 
                       {sbAvailAdv > 0 && (
                         <div className="space-y-1.5 rounded-xl border border-teal-200 bg-teal-50/70 p-3 text-xs dark:border-teal-900/50 dark:bg-teal-950/30">
@@ -2649,8 +2674,8 @@ export function FeesClient({
           </Card>
 
           <Card className="overflow-hidden">
-            <div className="flex items-center justify-between border-b border-slate-100 px-4 py-2.5 dark:border-slate-800">
-              <span className="text-xs font-semibold text-slate-500">
+            <div className="flex items-center justify-between border-b border-[#ddd4c2] px-4 py-2.5 dark:border-[#2a3a59]">
+              <span className="text-xs font-semibold text-[#4e5a70] dark:text-[#a8b3c7]">
                 {filteredInvoices.length} invoice{filteredInvoices.length === 1 ? '' : 's'}
               </span>
               <TableColumnToggle {...invoiceTable} />
@@ -2658,7 +2683,7 @@ export function FeesClient({
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
                 <thead>
-                  <tr className="border-b border-[#e5edf9] bg-[#f6f9ff] text-xs font-bold text-slate-600 dark:border-slate-800 dark:bg-slate-800/50">
+                  <tr className="border-b border-[#ddd4c2] bg-[#efe9db] text-xs font-bold uppercase text-[#18294a] dark:border-[#2a3a59] dark:bg-[#1c2a45] dark:text-[#e6dfd1]">
                     {invoiceTable.isVisible('invoice_number') && <th className={invoiceTable.cellPadClass}>Invoice ID</th>}
                     {invoiceTable.isVisible('student') && <th className={invoiceTable.cellPadClass}>Student</th>}
                     {invoiceTable.isVisible('title') && <th className={invoiceTable.cellPadClass}>Bill Title</th>}
@@ -2671,25 +2696,25 @@ export function FeesClient({
                     {invoiceTable.isVisible('actions') && <th className={`${invoiceTable.cellPadClass} text-right`}>Actions</th>}
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                <tbody className="divide-y divide-[#ddd4c2] dark:divide-[#2a3a59]">
                   {filteredInvoices.length === 0 ? (
                     <tr>
-                      <td colSpan={Math.max(1, invoiceTable.visibleCount)} className="px-4 py-10 text-center text-slate-400">
+                      <td colSpan={Math.max(1, invoiceTable.visibleCount)} className="px-4 py-10 text-center text-[#4e5a70] dark:text-[#a8b3c7]">
                         No fee invoices found.
                       </td>
                     </tr>
                   ) : (
                     filteredInvoices.map((inv) => (
-                      <tr key={inv.id} className="hover:bg-[#f8fbff] dark:hover:bg-slate-800/30">
+                      <tr key={inv.id} className="hover:bg-[#fbf8f1] dark:hover:bg-[#1c2a45]/50">
                         {invoiceTable.isVisible('invoice_number') && (
-                          <td className={`${invoiceTable.cellPadClass} font-mono text-[11px] text-slate-400`}>
+                          <td className={`${invoiceTable.cellPadClass} font-mono text-[11px] text-[#5b677e] dark:text-[#a8b3c7]`}>
                             {inv.invoice_number}
                           </td>
                         )}
                         {invoiceTable.isVisible('student') && (
                           <td className={invoiceTable.cellPadClass}>
-                            <div className="font-bold text-[#0d2a5c] dark:text-white">{inv.student_name}</div>
-                            <div className="text-xs text-slate-500">{inv.class_name}</div>
+                            <div className="font-bold text-[#18294a] dark:text-[#f4efe4]">{inv.student_name}</div>
+                            <div className="text-xs text-[#4e5a70] dark:text-[#a8b3c7]">{inv.class_name}</div>
                           </td>
                         )}
                         {invoiceTable.isVisible('title') && (
@@ -2812,8 +2837,8 @@ export function FeesClient({
           </Card>
 
           <Card className="overflow-hidden">
-            <div className="flex items-center justify-between border-b border-slate-100 px-4 py-2.5 dark:border-slate-800">
-              <span className="text-xs font-semibold text-slate-500">
+            <div className="flex items-center justify-between border-b border-[#ddd4c2] px-4 py-2.5 dark:border-[#2a3a59]">
+              <span className="text-xs font-semibold text-[#4e5a70] dark:text-[#a8b3c7]">
                 {filteredPayments.length} receipt{filteredPayments.length === 1 ? '' : 's'}
               </span>
               <TableColumnToggle {...receiptTable} />
@@ -2821,7 +2846,7 @@ export function FeesClient({
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
                 <thead>
-                  <tr className="border-b border-[#e5edf9] bg-[#f6f9ff] text-xs font-bold text-slate-600 dark:border-slate-800 dark:bg-slate-800/50">
+                  <tr className="border-b border-[#ddd4c2] bg-[#efe9db] text-xs font-bold uppercase text-[#18294a] dark:border-[#2a3a59] dark:bg-[#1c2a45] dark:text-[#e6dfd1]">
                     {receiptTable.isVisible('receipt_number') && <th className={receiptTable.cellPadClass}>Receipt ID</th>}
                     {receiptTable.isVisible('date') && <th className={receiptTable.cellPadClass}>Date (BS)</th>}
                     {receiptTable.isVisible('type') && <th className={receiptTable.cellPadClass}>Type</th>}
@@ -2832,14 +2857,14 @@ export function FeesClient({
                     {receiptTable.isVisible('actions') && <th className={`${receiptTable.cellPadClass} text-right`}>Actions</th>}
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                <tbody className="divide-y divide-[#ddd4c2] dark:divide-[#2a3a59]">
                   {filteredPayments.length === 0 ? (
-                    <tr><td colSpan={Math.max(1, receiptTable.visibleCount)} className="px-4 py-10 text-center text-slate-400">No payments recorded yet.</td></tr>
+                    <tr><td colSpan={Math.max(1, receiptTable.visibleCount)} className="px-4 py-10 text-center text-[#4e5a70] dark:text-[#a8b3c7]">No payments recorded yet.</td></tr>
                   ) : (
                     filteredPayments.map((p) => (
-                      <tr key={p.id} className="hover:bg-[#f8fbff] dark:hover:bg-slate-800/30">
+                      <tr key={p.id} className="hover:bg-[#fbf8f1] dark:hover:bg-[#1c2a45]/50">
                         {receiptTable.isVisible('receipt_number') && (
-                          <td className={`${receiptTable.cellPadClass} font-mono text-[11px] text-slate-400`}>{p.receipt_number}</td>
+                          <td className={`${receiptTable.cellPadClass} font-mono text-[11px] text-[#5b677e] dark:text-[#a8b3c7]`}>{p.receipt_number}</td>
                         )}
                         {receiptTable.isVisible('date') && (
                           <td className={receiptTable.cellPadClass}>{adToBs(p.payment_date).readable} BS</td>
@@ -2847,10 +2872,10 @@ export function FeesClient({
                         {receiptTable.isVisible('type') && (
                           <td className={receiptTable.cellPadClass}>
                             <span
-                              className={`inline-block rounded-full px-2 py-0.5 text-[10px] font-extrabold uppercase ${
+                              className={`inline-block rounded-md px-2 py-0.5 text-[10px] font-bold uppercase ${
                                 p.payment_type === 'Advance'
-                                  ? 'bg-teal-100 text-teal-700 dark:bg-teal-950 dark:text-teal-300'
-                                  : 'bg-blue-100 text-[#1d4ed8] dark:bg-blue-950 dark:text-blue-300'
+                                  ? 'bg-[#e1f3f1] text-[#0d5d56] dark:bg-[#103835] dark:text-[#5eead4]'
+                                  : 'bg-[#e8edf6] text-[#18294a] dark:bg-[#1b2c4d] dark:text-[#93c5fd]'
                               }`}
                             >
                               {p.payment_type}
@@ -2859,11 +2884,11 @@ export function FeesClient({
                         )}
                         {receiptTable.isVisible('student') && (
                           <td className={receiptTable.cellPadClass}>
-                            <div className="font-bold text-[#0d2a5c] dark:text-white">{p.student_name}</div>
+                            <div className="font-bold text-[#18294a] dark:text-[#f4efe4]">{p.student_name}</div>
                           </td>
                         )}
                         {receiptTable.isVisible('invoice_number') && (
-                          <td className={`${receiptTable.cellPadClass} font-mono text-[11px] text-slate-400`}>
+                          <td className={`${receiptTable.cellPadClass} font-mono text-[11px] text-[#5b677e] dark:text-[#a8b3c7]`}>
                             {p.payment_type === 'Advance' ? 'Advance Deposit' : p.invoice_number}
                           </td>
                         )}
@@ -2929,7 +2954,7 @@ export function FeesClient({
               <Card key={c.id}>
                 <CardHeader>
                   <div className="flex items-center justify-between">
-                    <CardTitle className="text-[#0d2a5c] dark:text-white">{c.name}</CardTitle>
+                    <CardTitle className="text-[#18294a] dark:text-[#f4efe4]">{c.name}</CardTitle>
                     <div className="flex items-center gap-1.5">
                       {Number(st.monthly_tuition_fee || 0) <= 0 && (
                         <Badge variant="warning">Not Configured</Badge>
@@ -3034,7 +3059,7 @@ export function FeesClient({
                     key={key}
                     type="button"
                     onClick={() => applySingleBillPreset(key)}
-                    className="rounded-md border border-blue-200 bg-[#eff6ff] px-2 py-0.5 text-[10px] font-bold text-[#1d4ed8] hover:bg-blue-100 cursor-pointer"
+                    className="rounded-md border border-[#c5b9a2] bg-[#efe9db] px-2 py-0.5 text-[10px] font-bold text-[#18294a] hover:border-[#b84a32] hover:text-[#b84a32] dark:border-[#3a4e73] dark:bg-[#1c2a45] dark:text-[#f4efe4] cursor-pointer"
                   >
                     {label}
                   </button>
@@ -3082,7 +3107,7 @@ export function FeesClient({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3 rounded-xl border border-[#dde7f5] bg-[#f8faff] p-3 dark:border-slate-800 dark:bg-slate-800/30">
+          <div className="grid grid-cols-2 gap-3 rounded-xl border border-[#ddd4c2] bg-[#fbf8f1] p-3 dark:border-[#2a3a59] dark:bg-[#101a2e]">
             <div>
               <label className="mb-1 block text-xs font-bold">Custom Charge Title</label>
               <Input value={sbCustomLabel} onChange={(e) => setSbCustomLabel(e.target.value)} placeholder="e.g. Books / Bus" />
@@ -3110,9 +3135,9 @@ export function FeesClient({
             const sbWillApply = sbApplyAdvance ? Math.min(sbAvailAdv, sbNet) : 0;
             return (
               <div className="space-y-2">
-                <div className="flex items-center justify-between rounded-xl bg-[#f1f6ff] px-4 py-3 text-sm font-bold dark:bg-slate-800">
+                <div className="flex items-center justify-between rounded-xl border border-[#ddd4c2] bg-[#efe9db] px-4 py-3 text-sm font-bold dark:border-[#2a3a59] dark:bg-[#1c2a45]">
                   <span>Net Billable Amount:</span>
-                  <span className="text-lg text-[#1d4ed8] dark:text-blue-400">{formatNPR(sbNet, currency)}</span>
+                  <span className="text-lg text-[#b84a32] dark:text-[#fca5a5]">{formatNPR(sbNet, currency)}</span>
                 </div>
                 {sbAvailAdv > 0 && (
                   <label className="flex items-center justify-between rounded-xl border border-teal-200 bg-teal-50/60 p-3 text-xs font-semibold text-teal-800 dark:border-teal-900/50 dark:bg-teal-950/30 dark:text-teal-200">
@@ -3166,7 +3191,7 @@ export function FeesClient({
               </div>
 
               {selectedStudent && (
-                <div className="grid grid-cols-2 gap-2 rounded-xl bg-[#f6f9ff] p-3 text-xs dark:bg-slate-800">
+                <div className="grid grid-cols-2 gap-2 rounded-xl border border-[#ddd4c2] bg-[#fbf8f1] p-3 text-xs dark:border-[#2a3a59] dark:bg-[#101a2e]">
                   <div>
                     <span className="text-slate-500">Current Unpaid Dues:</span>
                     <div className="font-bold text-rose-600">{formatNPR(unpaidTotal, currency)}</div>
@@ -3259,10 +3284,10 @@ export function FeesClient({
           const excessAdv = Math.max(0, (Number(payAmount) || 0) - remainingCashDue);
           return (
             <form onSubmit={handleRecordPayment} className="space-y-4">
-              <div className="rounded-xl bg-[#f6f9ff] p-3.5 text-sm dark:bg-slate-800">
-                <p className="font-bold text-[#0d2a5c] dark:text-white">{payInvoice.student_name}</p>
+              <div className="rounded-xl border border-[#ddd4c2] bg-[#fbf8f1] p-3.5 text-sm dark:border-[#2a3a59] dark:bg-[#101a2e]">
+                <p className="font-bold text-[#18294a] dark:text-[#f4efe4]">{payInvoice.student_name}</p>
                 {payInvoice.invoice_title && (
-                  <p className="text-xs font-semibold text-[#1d4ed8] dark:text-blue-400">{payInvoice.invoice_title}</p>
+                  <p className="text-xs font-semibold text-[#b84a32] dark:text-[#fca5a5]">{payInvoice.invoice_title}</p>
                 )}
                 <p className="text-xs text-slate-500">
                   {getBSMonthName(payInvoice.billing_month_bs)} {payInvoice.billing_year_bs} BS
@@ -3430,11 +3455,11 @@ export function FeesClient({
                 className="space-y-4 rounded-2xl border border-slate-300 bg-white p-6 text-slate-900 shadow-xs md:col-span-9"
               >
                 {/* Centered School Crest & Header */}
-                <div className="flex flex-col items-center border-b-2 border-[#0d2a5c] pb-4 text-center">
+                <div className="flex flex-col items-center border-b-2 border-[#18294a] pb-4 text-center">
                   <div className="flex items-center gap-3">
                     <SchoolCrest size="md" logoUrl={settings?.school_logo_url} />
                     <div className="text-left sm:text-center">
-                      <h2 className="text-xl font-extrabold text-[#0d2a5c]">{schoolTitle}</h2>
+                      <h2 className="font-display text-xl font-semibold text-[#18294a]">{schoolTitle}</h2>
                       <p className="text-xs font-medium text-slate-600">
                         {settings?.address || 'Tulsipur-6, Dang'}
                         {settings?.phone ? ` • ${settings.phone}` : ''}
@@ -3443,7 +3468,7 @@ export function FeesClient({
                   </div>
                   <span
                     className={`mt-3 inline-block rounded-md px-4 py-1 text-xs font-extrabold uppercase tracking-widest ${
-                      isAdvance ? 'bg-teal-50 text-teal-800 border border-teal-200' : 'bg-[#eff6ff] text-[#0d2a5c] border border-blue-200'
+                      isAdvance ? 'border border-[#0f766e] bg-[#e1f3f1] text-[#0d5d56]' : 'border border-[#b84a32] bg-[#fae6e1] text-[#942e1b]'
                     }`}
                   >
                     {isAdvance ? 'ADVANCE RECEIPT' : 'FEE RECEIPT'}
@@ -3454,7 +3479,7 @@ export function FeesClient({
                 <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-xs sm:text-sm">
                   <div>
                     <span className="text-slate-500">Student Name : </span>
-                    <strong className="text-[#0d2a5c]">{printPayment.student_name}</strong>
+                    <strong className="text-[#18294a]">{printPayment.student_name}</strong>
                   </div>
                   <div className="text-right">
                     <span className="text-slate-500">Receipt No : </span>
@@ -3494,7 +3519,7 @@ export function FeesClient({
                 {isAdvance ? (
                   <table className="w-full border-collapse border border-slate-300 text-sm">
                     <thead>
-                      <tr className="bg-[#f1f6ff] text-xs font-extrabold uppercase text-[#0d2a5c]">
+                      <tr className="bg-[#f6f2e9] text-xs font-extrabold uppercase text-[#18294a]">
                         <th className="border border-slate-300 px-3 py-2 text-left">Particulars</th>
                         <th className="border border-slate-300 px-3 py-2 text-right">Amount</th>
                       </tr>
@@ -3520,7 +3545,7 @@ export function FeesClient({
                 ) : (
                   <table className="w-full border-collapse border border-slate-300 text-sm">
                     <thead>
-                      <tr className="bg-[#f1f6ff] text-xs font-extrabold uppercase text-[#0d2a5c]">
+                      <tr className="bg-[#f6f2e9] text-xs font-extrabold uppercase text-[#18294a]">
                         <th className="border border-slate-300 px-3 py-2 text-left">Particulars</th>
                         <th className="border border-slate-300 px-3 py-2 text-right">Amount</th>
                       </tr>
@@ -3580,7 +3605,7 @@ export function FeesClient({
                           </td>
                         </tr>
                       )}
-                      <tr className="bg-[#f8fbff] font-extrabold text-[#0d2a5c]">
+                      <tr className="bg-[#f6f2e9] font-extrabold text-[#18294a]">
                         <td className="border border-slate-300 px-3 py-2">
                           Total Paid ({printPayment.payment_method}
                           {printPayment.reference_number ? ` • Ref: ${printPayment.reference_number}` : ''})
@@ -3671,16 +3696,16 @@ export function FeesClient({
               </Button>
             </div>
             <div id="printable-document" className="space-y-4 rounded-xl border border-slate-200 bg-white p-6 text-slate-900">
-              <div className="flex items-center justify-between border-b-2 border-[#0d2a5c] pb-4">
+              <div className="flex items-center justify-between border-b-2 border-[#18294a] pb-4">
                 <div className="flex items-center gap-3">
                   <SchoolCrest size="sm" logoUrl={settings?.school_logo_url} />
                   <div>
-                    <h2 className="text-xl font-extrabold text-[#0d2a5c]">{schoolTitle}</h2>
+                    <h2 className="font-display text-xl font-semibold text-[#18294a]">{schoolTitle}</h2>
                     <p className="text-xs text-slate-500">{settings?.address} • {settings?.phone}</p>
                   </div>
                 </div>
                 <div className="text-right">
-                  <p className="text-xs font-bold uppercase text-[#1d4ed8]">Student Account Ledger</p>
+                  <p className="text-xs font-bold uppercase text-[#b84a32]">Student Account Ledger</p>
                   <p className="text-xs text-slate-500">Printed: {todayBs.readable} BS</p>
                 </div>
               </div>

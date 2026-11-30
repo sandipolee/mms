@@ -1,27 +1,38 @@
 import * as React from 'react';
-import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from '@/lib/utils';
 
-const badgeVariants = cva(
-  'inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold transition-colors',
-  {
-    variants: {
-      variant: {
-        default: 'border-blue-200 bg-blue-50 text-[#1d4ed8] dark:border-blue-800 dark:bg-blue-950 dark:text-blue-300',
-        success: 'border-emerald-200 bg-emerald-100/80 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-300',
-        warning: 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-300',
-        destructive: 'border-rose-200 bg-rose-100/80 text-rose-700 dark:border-rose-800 dark:bg-rose-950 dark:text-rose-300',
-        secondary: 'border-slate-200 bg-slate-100 text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300',
-      },
-    },
-    defaultVariants: {
-      variant: 'default',
-    },
-  }
-);
+export interface BadgeProps extends React.HTMLAttributes<HTMLSpanElement> {
+  variant?: 'default' | 'secondary' | 'success' | 'warning' | 'danger' | 'destructive' | 'info' | 'teal';
+}
 
-export interface BadgeProps extends React.HTMLAttributes<HTMLSpanElement>, VariantProps<typeof badgeVariants> {}
+export function Badge({ className, variant = 'default', ...props }: BadgeProps) {
+  const styles: Record<NonNullable<BadgeProps['variant']>, string> = {
+    default:
+      'bg-[#efe9db] text-[#18294a] border-[#d6ccb8] dark:bg-[#1c2a45] dark:text-[#e6dfd1] dark:border-[#2a3a59]',
+    secondary:
+      'bg-[#efe9db] text-[#18294a] border-[#d6ccb8] dark:bg-[#1c2a45] dark:text-[#e6dfd1] dark:border-[#2a3a59]',
+    success:
+      'bg-[#e4f3ec] text-[#185c45] border-[#b7dfc9] dark:bg-[#133528] dark:text-[#6ee7b7] dark:border-[#1f5c44]',
+    warning:
+      'bg-[#f9efd8] text-[#8a4f06] border-[#e6cb8e] dark:bg-[#3a280a] dark:text-[#fcd34d] dark:border-[#6e4b10]',
+    danger:
+      'bg-[#fae6e1] text-[#942e1b] border-[#e8beb5] dark:bg-[#3b1812] dark:text-[#fca5a5] dark:border-[#6e291d]',
+    destructive:
+      'bg-[#fae6e1] text-[#942e1b] border-[#e8beb5] dark:bg-[#3b1812] dark:text-[#fca5a5] dark:border-[#6e291d]',
+    info:
+      'bg-[#e8edf6] text-[#18294a] border-[#c4cfe3] dark:bg-[#1b2c4d] dark:text-[#93c5fd] dark:border-[#2f4978]',
+    teal:
+      'bg-[#e1f3f1] text-[#0d5d56] border-[#b2deda] dark:bg-[#103835] dark:text-[#5eead4] dark:border-[#1c5e58]',
+  };
 
-export function Badge({ className, variant, ...props }: BadgeProps) {
-  return <span className={cn(badgeVariants({ variant }), className)} {...props} />;
+  return (
+    <span
+      className={cn(
+        'inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-semibold tracking-tight',
+        styles[variant],
+        className
+      )}
+      {...props}
+    />
+  );
 }

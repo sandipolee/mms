@@ -5,7 +5,7 @@ import { adToBs, bsToAd, BS_MONTHS } from '@/lib/nepali-date';
 import { Select } from './input';
 
 interface BSDatePickerProps {
-  value: string; // AD YYYY-MM-DD
+  value: string;
   onChange: (adDate: string) => void;
   minBsYear?: number;
   maxBsYear?: number;
@@ -74,7 +74,7 @@ export function BSDatePicker({
           ))}
         </Select>
       </div>
-      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+      <p className="text-[11px] font-medium text-[#4e5a70] dark:text-[#a8b3c7]">
         BS: {bs.readable} • AD: {value}
       </p>
     </div>

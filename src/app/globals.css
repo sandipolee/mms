@@ -1,27 +1,126 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
+:root {
+  --bg-canvas: #f6f2e9;
+  --bg-surface: #fffdf8;
+  --bg-well: #efe9db;
+  --bg-rail: #18294a;
+  --bg-rail-deep: #101d36;
+  --ink-primary: #18294a;
+  --ink-body: #1f2a3e;
+  --ink-muted: #4e5a70;
+  --border-hairline: #ddd4c2;
+  --border-strong: #c5b9a2;
+  --stamp-vermilion: #b84a32;
+  --stamp-vermilion-hover: #9d3b26;
+  --seal-gold: #c99a3b;
+  --ledger-emerald: #1f7a5c;
+  --ledger-ochre: #a96209;
+  --ledger-teal: #0f766e;
+  --shadow-sheet: 0 1px 2px rgba(24, 41, 74, 0.04), 0 6px 18px rgba(24, 41, 74, 0.05);
+}
+
+.dark {
+  --bg-canvas: #0e1626;
+  --bg-surface: #152036;
+  --bg-well: #1c2a45;
+  --bg-rail: #0b1220;
+  --bg-rail-deep: #070d18;
+  --ink-primary: #f4efe4;
+  --ink-body: #e6dfd1;
+  --ink-muted: #a8b3c7;
+  --border-hairline: #2a3a59;
+  --border-strong: #3a4e73;
+  --shadow-sheet: 0 2px 6px rgba(4, 8, 16, 0.35);
+}
+
+@theme inline {
+  --font-sans: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-serif: var(--font-display), Georgia, serif;
+  --font-mono: var(--font-mono), ui-monospace, monospace;
+}
+
+@layer base {
+  html {
+    background-color: var(--bg-canvas);
+    color: var(--ink-body);
+    text-underline-offset: 3px;
+  }
+
+  body {
+    caret-color: var(--stamp-vermilion);
+    font-feature-settings: "cv02", "cv03", "cv04";
+  }
+
+  ::selection {
+    background-color: #18294a;
+    color: #fffdf8;
+  }
+
+  .dark ::selection {
+    background-color: #b84a32;
+    color: #fffdf8;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--stamp-vermilion);
+    outline-offset: 2px;
+  }
+
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: var(--bg-canvas);
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: var(--border-strong);
+    border-radius: 999px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--ink-muted);
+  }
+
+  table th,
+  table td {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.font-display {
+  font-family: var(--font-display), Georgia, serif;
+}
+
+.shadow-sheet {
+  box-shadow: var(--shadow-sheet);
+}
+
 @media print {
-  body * {
-    visibility: hidden !important;
+  @page {
+    size: A4;
+    margin: 12mm;
   }
-  #printable-document,
-  #printable-document * {
-    visibility: visible !important;
-  }
-  #printable-document {
-    position: fixed !important;
-    left: 0 !important;
-    top: 0 !important;
-    width: 100% !important;
-    margin: 0 !important;
-    padding: 20px !important;
-    box-shadow: none !important;
-    border: 1px solid #cbd5e1 !important;
+  body {
     background: #ffffff !important;
-    color: #0f172a !important;
+    color: #111827 !important;
   }
   .no-print {
     display: none !important;
+  }
+  #printable-document {
+    display: block !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    border: none !important;
+    box-shadow: none !important;
+    background: #ffffff !important;
+    color: #111827 !important;
+    padding: 0 !important;
+    margin: 0 !important;
   }
 }

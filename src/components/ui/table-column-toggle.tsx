@@ -1,212 +1,187 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { SlidersHorizontal, RotateCcw, Eye } from 'lucide-react';
+import { cn } from '@/lib/utils';
 import { Button } from './button';
 
 export interface ColumnDef {
   key: string;
   label: string;
-  defaultVisible?: boolean;
+  defaultVisible: boolean;
 }
 
-export type TableDensity = 'normal' | 'compact';
-
 export function useTableCustomization(storageKey: string, columns: ColumnDef[]) {
-  const defaultMap = () => {
-    const map: Record<string, boolean> = {};
-    for (const col of columns) {
-      map[col.key] = col.defaultVisible ?? true;
-    }
-    return map;
-  };
-
-  const [visibleCols, setVisibleCols] = useState<Record<string, boolean>>(defaultMap);
-  const [density, setDensity] = useState<TableDensity>('normal');
-  const [hydrated, setHydrated] = useState(false);
+  const [visibleKeys, setVisibleKeys] = useState<string[]>(() =>
+    columns.filter((c) => c.defaultVisible).map((c) => c.key)
+  );
+  const [compact, setCompact] = useState(false);
 
   useEffect(() => {
     try {
-      const saved = localStorage.getItem(storageKey);
+      const saved = localStorage.getItem(`mms_table_v1_${storageKey}`);
       if (saved) {
-        const parsed = JSON.parse(saved) as {
-          visibleCols?: Record<string, boolean>;
-          density?: TableDensity;
-        };
-        if (parsed.visibleCols) {
-          setVisibleCols((prev) => ({ ...prev, ...parsed.visibleCols }));
-        }
-        if (parsed.density === 'compact' || parsed.density === 'normal') {
-          setDensity(parsed.density);
-        }
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed.visibleKeys)) setVisibleKeys(parsed.visibleKeys);
+        if (typeof parsed.compact === 'boolean') setCompact(parsed.compact);
       }
     } catch {
-      // Ignore invalid localStorage payloads
-    } finally {
-      setHydrated(true);
+      // ignore storage errors
     }
   }, [storageKey]);
 
-  useEffect(() => {
-    if (!hydrated) return;
+  function saveState(nextKeys: string[], nextCompact: boolean) {
     try {
-      localStorage.setItem(storageKey, JSON.stringify({ visibleCols, density }));
+      localStorage.setItem(
+        `mms_table_v1_${storageKey}`,
+        JSON.stringify({ visibleKeys: nextKeys, compact: nextCompact })
+      );
     } catch {
-      // Ignore storage quota errors
+      // ignore
     }
-  }, [storageKey, visibleCols, density, hydrated]);
+  }
+
+  function toggleColumn(key: string) {
+    setVisibleKeys((prev) => {
+      const next = prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key];
+      saveState(next, compact);
+      return next;
+    });
+  }
+
+  function toggleCompact() {
+    setCompact((prev) => {
+      const next = !prev;
+      saveState(visibleKeys, next);
+      return next;
+    });
+  }
+
+  function reset() {
+    const defKeys = columns.filter((c) => c.defaultVisible).map((c) => c.key);
+    setVisibleKeys(defKeys);
+    setCompact(false);
+    saveState(defKeys, false);
+  }
 
   function isVisible(key: string) {
-    return visibleCols[key] ?? true;
+    return visibleKeys.includes(key);
   }
 
-  function toggleCol(key: string) {
-    setVisibleCols((prev) => ({ ...prev, [key]: !(prev[key] ?? true) }));
-  }
-
-  function showAll() {
-    const next: Record<string, boolean> = {};
-    for (const col of columns) next[col.key] = true;
-    setVisibleCols(next);
-  }
-
-  function resetDefaults() {
-    setVisibleCols(defaultMap());
-    setDensity('normal');
-  }
-
-  const cellPadClass = density === 'compact' ? 'px-3 py-2' : 'px-4 py-3';
-  const visibleCount = columns.filter((c) => isVisible(c.key)).length;
+  const cellPadClass = compact ? 'px-3 py-2 text-xs' : 'px-4 py-3';
+  const visibleCount = visibleKeys.length;
 
   return {
     columns,
-    visibleCols,
-    isVisible,
-    toggleCol,
-    showAll,
-    resetDefaults,
-    density,
-    setDensity,
-    cellPadClass,
+    visibleKeys,
     visibleCount,
+    cellPadClass,
+    isVisible,
+    toggleColumn,
+    onToggle: toggleColumn,
+    compact,
+    toggleCompact,
+    onToggleCompact: toggleCompact,
+    reset,
+    onReset: reset,
   };
 }
 
 export function TableColumnToggle({
   columns,
-  isVisible,
-  toggleCol,
-  showAll,
-  resetDefaults,
-  density,
-  setDensity,
-  visibleCount,
-  className = '',
+  visibleKeys,
+  onToggle,
+  toggleColumn,
+  compact,
+  onToggleCompact,
+  toggleCompact,
+  onReset,
+  reset,
+  className,
 }: {
   columns: ColumnDef[];
-  isVisible: (key: string) => boolean;
-  toggleCol: (key: string) => void;
-  showAll: () => void;
-  resetDefaults: () => void;
-  density: TableDensity;
-  setDensity: (d: TableDensity) => void;
-  visibleCount: number;
+  visibleKeys: string[];
+  onToggle?: (key: string) => void;
+  toggleColumn?: (key: string) => void;
+  compact: boolean;
+  onToggleCompact?: () => void;
+  toggleCompact?: () => void;
+  onReset?: () => void;
+  reset?: () => void;
   className?: string;
 }) {
   const [open, setOpen] = useState(false);
-  const containerRef = useRef<HTMLDivElement | null>(null);
+  const ref = useRef<HTMLDivElement>(null);
+  const handleToggle = onToggle ?? toggleColumn ?? (() => {});
+  const handleToggleCompact = onToggleCompact ?? toggleCompact ?? (() => {});
+  const handleReset = onReset ?? reset ?? (() => {});
 
   useEffect(() => {
-    if (!open) return;
     function handleOutside(e: MouseEvent) {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        setOpen(false);
-      }
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
     }
-    document.addEventListener('mousedown', handleOutside);
+    if (open) document.addEventListener('mousedown', handleOutside);
     return () => document.removeEventListener('mousedown', handleOutside);
   }, [open]);
 
   return (
-    <div ref={containerRef} className={`relative inline-block text-left ${className}`}>
+    <div className={cn('relative', className)} ref={ref}>
       <Button
         type="button"
         variant="outline"
         size="sm"
-        onClick={() => setOpen((o) => !o)}
+        onClick={() => setOpen(!open)}
         className="gap-1.5"
+        title="Customize table columns and row density"
       >
-        <SlidersHorizontal className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
-        <span>Columns</span>
-        <span className="rounded bg-slate-100 px-1.5 py-0.2 text-[10px] font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-          {visibleCount}/{columns.length}
-        </span>
+        <SlidersHorizontal className="h-3.5 w-3.5 text-[#b84a32]" />
+        Columns ({visibleKeys.length}/{columns.length})
       </Button>
 
       {open && (
-        <div className="absolute right-0 z-40 mt-2 w-64 rounded-2xl border border-slate-200 bg-white p-3 shadow-xl dark:border-slate-700 dark:bg-slate-900">
-          <div className="mb-2.5 flex items-center justify-between border-b border-slate-100 pb-2 dark:border-slate-800">
-            <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
-              Customize Table
+        <div className="absolute right-0 z-40 mt-1.5 w-64 rounded-xl border border-[#c5b9a2] bg-[#fffdf8] p-3 shadow-lg dark:border-[#2a3a59] dark:bg-[#152036]">
+          <div className="mb-2 flex items-center justify-between border-b border-[#ddd4c2] pb-2 dark:border-[#2a3a59]">
+            <span className="flex items-center gap-1.5 text-xs font-semibold text-[#18294a] dark:text-[#f4efe4]">
+              <Eye className="h-3.5 w-3.5 text-[#b84a32]" />
+              Visible Columns
             </span>
-            <div className="inline-flex rounded-lg border border-slate-200 p-0.5 dark:border-slate-700">
-              <button
-                type="button"
-                onClick={() => setDensity('normal')}
-                className={`rounded-md px-2 py-0.5 text-[10px] font-bold cursor-pointer ${
-                  density === 'normal'
-                    ? 'bg-indigo-600 text-white'
-                    : 'text-slate-500 hover:text-slate-800 dark:text-slate-400'
-                }`}
-              >
-                Normal
-              </button>
-              <button
-                type="button"
-                onClick={() => setDensity('compact')}
-                className={`rounded-md px-2 py-0.5 text-[10px] font-bold cursor-pointer ${
-                  density === 'compact'
-                    ? 'bg-indigo-600 text-white'
-                    : 'text-slate-500 hover:text-slate-800 dark:text-slate-400'
-                }`}
-              >
-                Compact
-              </button>
-            </div>
-          </div>
-
-          <div className="max-h-60 space-y-1 overflow-y-auto py-1">
-            {columns.map((col) => (
-              <label
-                key={col.key}
-                className="flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
-              >
-                <input
-                  type="checkbox"
-                  checked={isVisible(col.key)}
-                  onChange={() => toggleCol(col.key)}
-                  className="h-3.5 w-3.5 rounded border-slate-300 text-indigo-600"
-                />
-                <span className="truncate">{col.label}</span>
-              </label>
-            ))}
-          </div>
-
-          <div className="mt-2.5 flex items-center justify-between border-t border-slate-100 pt-2 dark:border-slate-800">
             <button
               type="button"
-              onClick={showAll}
-              className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-600 hover:underline dark:text-indigo-400 cursor-pointer"
-            >
-              <Eye className="h-3 w-3" /> Show All
-            </button>
-            <button
-              type="button"
-              onClick={resetDefaults}
-              className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 cursor-pointer"
+              onClick={handleReset}
+              className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#b84a32] hover:underline"
             >
               <RotateCcw className="h-3 w-3" /> Reset
             </button>
+          </div>
+          <div className="max-h-60 space-y-1 overflow-y-auto pr-1">
+            {columns.map((col) => {
+              const checked = visibleKeys.includes(col.key);
+              return (
+                <label
+                  key={col.key}
+                  className="flex cursor-pointer items-center justify-between rounded-md px-2 py-1.5 text-xs hover:bg-[#efe9db] dark:hover:bg-[#1c2a45]"
+                >
+                  <span className="font-medium text-[#1f2a3e] dark:text-[#e6dfd1]">{col.label}</span>
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={() => handleToggle(col.key)}
+                    className="h-3.5 w-3.5 rounded border-[#c5b9a2] accent-[#b84a32]"
+                  />
+                </label>
+              );
+            })}
+          </div>
+          <div className="mt-2.5 border-t border-[#ddd4c2] pt-2.5 dark:border-[#2a3a59]">
+            <label className="flex cursor-pointer items-center justify-between rounded-md px-2 py-1 text-xs hover:bg-[#efe9db] dark:hover:bg-[#1c2a45]">
+              <span className="font-semibold text-[#18294a] dark:text-[#f4efe4]">Compact row density</span>
+              <input
+                type="checkbox"
+                checked={compact}
+                onChange={handleToggleCompact}
+                className="h-3.5 w-3.5 rounded border-[#c5b9a2] accent-[#18294a]"
+              />
+            </label>
           </div>
         </div>
       )}

@@ -1,95 +1,91 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import * as React from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
-  Home,
+  LayoutDashboard,
   Users,
-  Layers,
   Wallet,
+  School,
   BarChart3,
   Settings,
   LogOut,
-  Moon,
-  Sun,
   Menu,
   X,
-  Bell,
-  ChevronDown,
-  Calendar,
+  Moon,
+  Sun,
+  CalendarDays,
+  ShieldCheck,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
+import { cn } from '@/lib/utils';
+import { getTodayBS } from '@/lib/nepali-date';
 import { useTheme } from './theme-provider';
 import { SchoolCrest } from '@/components/ui/school-crest';
-import { getTodayBS } from '@/lib/nepali-date';
-import { STAFF_ROLES, type UserProfile, type UserRole } from '@/types/database';
+import type { UserProfile, UserRole } from '@/types/database';
+
+interface AppShellProps {
+  user: UserProfile;
+  schoolName: string;
+  schoolLogoUrl?: string | null;
+  children: React.ReactNode;
+}
 
 interface NavItem {
   href: string;
   label: string;
   icon: React.ComponentType<{ className?: string }>;
-  roles: readonly UserRole[];
+  roles: UserRole[];
 }
 
-const ALL_ROLES = STAFF_ROLES;
-
 const NAV_ITEMS: NavItem[] = [
-  { href: '/', label: 'Dashboard', icon: Home, roles: ALL_ROLES },
-  { href: '/students', label: 'Students', icon: Users, roles: ALL_ROLES },
+  {
+    href: '/',
+    label: 'Dashboard',
+    icon: LayoutDashboard,
+    roles: ['Administrator', 'Principal', 'Accountant', 'Teacher', 'Receptionist'],
+  },
+  {
+    href: '/students',
+    label: 'Students',
+    icon: Users,
+    roles: ['Administrator', 'Principal', 'Accountant', 'Teacher', 'Receptionist'],
+  },
   {
     href: '/fees',
-    label: 'Fees & Billing',
+    label: 'Fees & Ledger',
     icon: Wallet,
     roles: ['Administrator', 'Principal', 'Accountant', 'Receptionist'],
   },
   {
     href: '/classes',
     label: 'Classes & Sessions',
-    icon: Layers,
-    roles: ['Administrator', 'Principal', 'Coordinator', 'Receptionist', 'Teacher'],
+    icon: School,
+    roles: ['Administrator', 'Principal', 'Accountant', 'Teacher', 'Receptionist'],
   },
-  { href: '/reports', label: 'Reports', icon: BarChart3, roles: ALL_ROLES },
+  {
+    href: '/reports',
+    label: 'Reports',
+    icon: BarChart3,
+    roles: ['Administrator', 'Principal', 'Accountant', 'Receptionist'],
+  },
   {
     href: '/settings',
     label: 'Settings',
     icon: Settings,
-    roles: ['Administrator', 'Principal'],
+    roles: ['Administrator', 'Principal', 'Accountant', 'Receptionist'],
   },
 ];
 
-export function AppShell({
-  user,
-  schoolName,
-  schoolLogoUrl,
-  children,
-}: {
-  user: UserProfile;
-  schoolName: string;
-  schoolLogoUrl?: string | null;
-  children: React.ReactNode;
-}) {
+export function AppShell({ user, schoolName, schoolLogoUrl, children }: AppShellProps) {
   const pathname = usePathname();
   const router = useRouter();
   const { theme, toggleTheme } = useTheme();
-  const [mobileOpen, setMobileOpen] = useState(false);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
-  const menuRef = useRef<HTMLDivElement | null>(null);
+  const [mobileOpen, setMobileOpen] = React.useState(false);
 
   const visibleNav = NAV_ITEMS.filter((item) => item.roles.includes(user.role));
   const todayBs = getTodayBS();
-  const canOpenSettings = ['Administrator', 'Principal'].includes(user.role);
-
-  useEffect(() => {
-    function handleOutside(e: MouseEvent) {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        setProfileMenuOpen(false);
-      }
-    }
-    document.addEventListener('mousedown', handleOutside);
-    return () => document.removeEventListener('mousedown', handleOutside);
-  }, []);
 
   async function handleSignOut() {
     const supabase = createClient();
@@ -98,203 +94,139 @@ export function AppShell({
     router.refresh();
   }
 
-  const initials = user.full_name
-    .split(' ')
-    .map((p) => p[0])
-    .join('')
-    .slice(0, 2)
-    .toUpperCase();
-
-  const SidebarContent = () => (
-    <div className="flex h-full flex-col bg-gradient-to-b from-[#0d2a5c] via-[#123879] to-[#091e44] text-white">
-      {/* Centered School Crest & Identity */}
-      <div className="flex flex-col items-center border-b border-white/10 px-4 pt-6 pb-5 text-center">
-        <SchoolCrest size="lg" logoUrl={schoolLogoUrl} />
-        <h2 className="mt-3 line-clamp-2 text-[15px] leading-snug font-extrabold tracking-tight text-white">
+  const sidebarContent = (
+    <div className="flex h-full flex-col bg-[#18294a] text-[#f6f2e9] dark:bg-[#0b1220]">
+      <div className="border-b border-white/15 px-5 py-6 text-center">
+        <div className="mx-auto mb-3 flex justify-center">
+          <SchoolCrest size="md" logoUrl={schoolLogoUrl} />
+        </div>
+        <p className="font-display text-sm font-semibold leading-snug tracking-tight text-[#fffdf8]">
           {schoolName}
-        </h2>
-        <p className="mt-1 text-[11px] font-medium tracking-wide text-blue-200/80">
+        </p>
+        <p className="mt-1 text-[11px] font-medium tracking-wide text-[#c7d2e5]">
           Learn • Grow • Excel
         </p>
       </div>
 
-      {/* Flat Navigation List */}
-      <nav className="flex-1 space-y-1.5 overflow-y-auto px-3 py-4">
+      <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-4" aria-label="Primary Navigation">
         {visibleNav.map((item) => {
-          const Icon = item.icon;
           const active = item.href === '/' ? pathname === '/' : pathname.startsWith(item.href);
+          const Icon = item.icon;
           return (
             <Link
               key={item.href}
               href={item.href}
               onClick={() => setMobileOpen(false)}
-              className={`group flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-[13.5px] font-semibold transition-all ${
+              className={cn(
+                'flex items-center gap-3 rounded-lg px-3.5 py-2.5 text-sm font-medium transition-colors',
                 active
-                  ? 'bg-[#2563eb] text-white shadow-md shadow-blue-950/40'
-                  : 'text-blue-100/85 hover:bg-white/10 hover:text-white'
-              }`}
+                  ? 'bg-[#b84a32] text-[#fffdf8] shadow-xs'
+                  : 'text-[#d5def0] hover:bg-white/10 hover:text-[#fffdf8]'
+              )}
             >
-              <Icon
-                className={`h-4 w-4 shrink-0 ${
-                  active ? 'text-white' : 'text-blue-200/80 group-hover:text-white'
-                }`}
-              />
-              <span className="truncate">{item.label}</span>
+              <Icon className={cn('h-4 w-4 shrink-0', active ? 'text-[#fffdf8]' : 'text-[#b8c7e0]')} />
+              <span>{item.label}</span>
             </Link>
           );
         })}
       </nav>
 
-      {/* Bottom Decorative Silhouette & Footer */}
-      <div className="relative overflow-hidden border-t border-white/10 px-4 pt-4 pb-4 text-center">
-        <svg
-          viewBox="0 0 220 44"
-          className="mx-auto mb-1.5 h-9 w-full text-blue-300/20"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.5"
-          aria-hidden="true"
+      <div className="border-t border-white/15 bg-[#101d36] px-4 py-3.5 text-xs dark:bg-[#070d18]">
+        <div className="flex items-center justify-between text-[#c7d2e5]">
+          <span className="font-medium">Tulsipur-6, Dang</span>
+          <span className="font-mono text-[11px] text-[#e7c986]">{todayBs.year} BS</span>
+        </div>
+        <button
+          type="button"
+          onClick={handleSignOut}
+          className="mt-2.5 flex w-full items-center justify-center gap-2 rounded-lg border border-white/15 bg-white/5 px-3 py-2 text-xs font-semibold text-[#f6f2e9] transition-colors hover:bg-[#b84a32] hover:border-[#b84a32]"
         >
-          <path d="M10 42 H210" />
-          <path d="M68 42 V22 L110 8 L152 22 V42" />
-          <path d="M96 42 V28 H124 V42" />
-          <circle cx="110" cy="17" r="3" />
-          <path d="M35 42 V30 L42 22 L49 30 V42" />
-          <path d="M171 42 V30 L178 22 L185 30 V42" />
-        </svg>
-        <p className="truncate text-[10.5px] text-blue-200/65">
-          © {todayBs.year} {schoolName}
-        </p>
+          <LogOut className="h-3.5 w-3.5" />
+          Sign Out
+        </button>
       </div>
     </div>
   );
 
   return (
-    <div className="flex min-h-screen bg-[#eef3fb] dark:bg-slate-950">
-      {/* Desktop Sidebar */}
-      {!sidebarCollapsed && (
-        <aside className="no-print sticky top-0 hidden h-screen w-60 shrink-0 shadow-xl shadow-blue-950/10 lg:block">
-          <SidebarContent />
-        </aside>
-      )}
+    <div className="min-h-screen bg-[#f6f2e9] text-[#1f2a3e] dark:bg-[#0e1626] dark:text-[#e6dfd1]">
+      {/* Fixed Left Indigo Rail (Desktop) */}
+      <aside className="no-print fixed inset-y-0 left-0 z-30 hidden w-64 border-r-2 border-[#b84a32] lg:block">
+        {sidebarContent}
+      </aside>
 
-      {/* Mobile Drawer Overlay */}
+      {/* Mobile Navigation Drawer */}
       {mobileOpen && (
         <div className="no-print fixed inset-0 z-50 flex lg:hidden">
-          <div className="relative h-full w-64 max-w-[80vw] shadow-2xl">
+          <div
+            className="fixed inset-0 bg-[#101d36]/65 backdrop-blur-[1px]"
+            onClick={() => setMobileOpen(false)}
+          />
+          <aside className="relative z-10 w-68 max-w-[82vw] border-r-2 border-[#b84a32] shadow-2xl">
             <button
               type="button"
               onClick={() => setMobileOpen(false)}
-              className="absolute top-3 right-3 z-10 rounded-lg bg-white/10 p-1.5 text-white hover:bg-white/20"
+              aria-label="Close navigation"
+              className="absolute top-3 right-3 rounded-lg p-1.5 text-[#d5def0] hover:bg-white/10"
             >
               <X className="h-4 w-4" />
             </button>
-            <SidebarContent />
-          </div>
-          <div
-            className="flex-1 bg-slate-950/50 backdrop-blur-xs"
-            onClick={() => setMobileOpen(false)}
-          />
+            {sidebarContent}
+          </aside>
         </div>
       )}
 
-      {/* Main Content Column */}
-      <div className="flex min-w-0 flex-1 flex-col">
-        {/* Top White Header Bar */}
-        <header className="no-print sticky top-0 z-30 flex h-15 items-center justify-between border-b border-[#dde7f5] bg-white px-4 shadow-2xs dark:border-slate-800 dark:bg-slate-900 sm:px-6">
-          <div className="flex min-w-0 items-center gap-3">
-            <button
-              type="button"
-              onClick={() => {
-                if (window.innerWidth >= 1024) {
-                  setSidebarCollapsed((v) => !v);
-                } else {
-                  setMobileOpen((v) => !v);
-                }
-              }}
-              title="Toggle navigation"
-              className="rounded-lg p-2 text-slate-600 transition hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800 cursor-pointer"
-            >
-              <Menu className="h-5 w-5" />
-            </button>
-            <span className="truncate text-base font-extrabold tracking-tight text-[#0d2a5c] dark:text-white sm:text-lg">
-              {schoolName}
-            </span>
-            <span className="hidden items-center gap-1.5 rounded-full border border-blue-100 bg-[#f2f7ff] px-2.5 py-0.5 text-[11px] font-semibold text-[#1d4ed8] dark:border-slate-700 dark:bg-slate-800 dark:text-blue-300 md:inline-flex">
-              <Calendar className="h-3 w-3" />
-              {todayBs.readable} BS
-            </span>
-          </div>
-
-          <div className="flex items-center gap-2 sm:gap-3">
-            <Link
-              href="/fees"
-              title="Billing & notifications"
-              className="relative rounded-full p-2 text-slate-600 transition hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
-            >
-              <Bell className="h-5 w-5" />
-              <span className="absolute top-1.5 right-1.5 flex h-2.5 w-2.5 rounded-full bg-rose-500 ring-2 ring-white dark:ring-slate-900" />
-            </Link>
-
-            <button
-              type="button"
-              onClick={toggleTheme}
-              title="Toggle light/dark theme"
-              className="rounded-full p-2 text-slate-600 transition hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800 cursor-pointer"
-            >
-              {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-            </button>
-
-            {/* User Profile Pill + Dropdown */}
-            <div ref={menuRef} className="relative">
+      {/* Main Lokta Paper Workspace */}
+      <div className="flex min-h-screen flex-col lg:pl-64">
+        <header className="no-print sticky top-0 z-20 border-b border-[#ddd4c2] bg-[#fbf8f1]/95 backdrop-blur-xs dark:border-[#2a3a59] dark:bg-[#152036]/95">
+          <div className="flex h-16 items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
+            <div className="flex items-center gap-3 min-w-0">
               <button
                 type="button"
-                onClick={() => setProfileMenuOpen((o) => !o)}
-                className="flex items-center gap-2 rounded-full border border-[#dde7f5] bg-[#f8faff] py-1 pr-2.5 pl-1 text-left transition hover:border-blue-300 dark:border-slate-700 dark:bg-slate-800 cursor-pointer"
+                onClick={() => setMobileOpen(true)}
+                aria-label="Open menu"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[#c5b9a2] bg-[#fffdf8] text-[#18294a] hover:bg-[#efe9db] lg:hidden dark:border-[#3a4e73] dark:bg-[#101a2e] dark:text-[#f4efe4]"
               >
-                <span className="flex h-7 w-7 items-center justify-center rounded-full bg-gradient-to-br from-[#1d4ed8] to-[#0d2a5c] text-[11px] font-extrabold text-white">
-                  {initials || 'AD'}
+                <Menu className="h-4 w-4" />
+              </button>
+              <div className="flex flex-wrap items-center gap-2.5 min-w-0">
+                <span className="hidden sm:inline-flex items-center gap-1.5 rounded-md border border-[#ddd4c2] bg-[#fffdf8] px-2.5 py-1 text-xs font-semibold text-[#18294a] dark:border-[#2a3a59] dark:bg-[#101a2e] dark:text-[#f4efe4]">
+                  <CalendarDays className="h-3.5 w-3.5 text-[#b84a32]" />
+                  {todayBs.readable} BS
                 </span>
-                <span className="hidden max-w-[110px] truncate text-xs font-bold text-slate-800 dark:text-slate-100 sm:block">
-                  {user.role === 'Administrator' ? 'Admin' : user.full_name.split(' ')[0]}
+                <span className="inline-flex items-center gap-1.5 rounded-md border border-[#b84a32]/60 bg-[#fae6e1]/50 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-[#942e1b] dark:border-[#c8563d]/60 dark:bg-[#3b1812]/60 dark:text-[#fca5a5]">
+                  Official Counter
                 </span>
-                <ChevronDown className="h-3.5 w-3.5 text-slate-500" />
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={toggleTheme}
+                aria-label="Toggle color theme"
+                title={theme === 'dark' ? 'Switch to Lokta Paper Light' : 'Switch to Indigo Night Dark'}
+                className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[#c5b9a2] bg-[#fffdf8] text-[#18294a] transition-colors hover:bg-[#efe9db] dark:border-[#3a4e73] dark:bg-[#101a2e] dark:text-[#f4efe4] dark:hover:bg-[#1c2a45]"
+              >
+                {theme === 'dark' ? <Sun className="h-4 w-4 text-[#e7c986]" /> : <Moon className="h-4 w-4" />}
               </button>
 
-              {profileMenuOpen && (
-                <div className="absolute right-0 mt-2 w-56 rounded-2xl border border-[#dde7f5] bg-white p-2 shadow-xl dark:border-slate-800 dark:bg-slate-900">
-                  <div className="border-b border-slate-100 px-3 py-2 dark:border-slate-800">
-                    <p className="truncate text-xs font-bold text-slate-900 dark:text-white">{user.full_name}</p>
-                    <p className="truncate text-[11px] text-slate-500">{user.email}</p>
-                    <span className="mt-1 inline-block rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-bold text-[#1d4ed8] dark:bg-blue-950 dark:text-blue-300">
-                      {user.role}
-                    </span>
-                  </div>
-                  {canOpenSettings && (
-                    <Link
-                      href="/settings"
-                      onClick={() => setProfileMenuOpen(false)}
-                      className="mt-1 flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800"
-                    >
-                      <Settings className="h-4 w-4 text-slate-400" />
-                      School Settings
-                    </Link>
-                  )}
-                  <button
-                    type="button"
-                    onClick={handleSignOut}
-                    className="mt-0.5 flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
-                  >
-                    <LogOut className="h-4 w-4" />
-                    Sign Out
-                  </button>
+              <div className="flex items-center gap-2 rounded-lg border border-[#ddd4c2] bg-[#fffdf8] px-3 py-1.5 dark:border-[#2a3a59] dark:bg-[#101a2e]">
+                <ShieldCheck className="h-4 w-4 text-[#1f7a5c] dark:text-[#6ee7b7]" />
+                <div className="hidden sm:block text-left leading-tight">
+                  <p className="text-xs font-semibold text-[#18294a] dark:text-[#f4efe4]">
+                    {user.full_name}
+                  </p>
+                  <p className="text-[11px] text-[#4e5a70] dark:text-[#a8b3c7]">{user.role}</p>
                 </div>
-              )}
+              </div>
             </div>
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-[1380px] flex-1 p-4 sm:p-6">{children}</main>
+        <main className="flex-1 px-4 py-6 sm:px-6 lg:px-8">
+          <div className="mx-auto max-w-7xl">{children}</div>
+        </main>
       </div>
     </div>
   );

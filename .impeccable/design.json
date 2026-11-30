@@ -1,0 +1,168 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-30T23:16:00+05:45",
+  "title": "Design System: Bal Batika Montessori School MMS — Himalayan Lokta & Indigo Stamp",
+  "extensions": {
+    "colorMeta": {
+      "primary": {
+        "role": "primary",
+        "displayName": "Vermilion Stamp",
+        "canonical": "#b84a32",
+        "tonalRamp": ["#471910", "#682618", "#8e3422", "#b84a32", "#cf6c56", "#e39c8c", "#f3ccc3", "#fcf0ed"]
+      },
+      "secondary": {
+        "role": "secondary",
+        "displayName": "Himalayan Indigo",
+        "canonical": "#18294a",
+        "tonalRamp": ["#0a1221", "#101d36", "#18294a", "#263e6c", "#425c8c", "#748ab3", "#b6c4dd", "#eef2f9"]
+      },
+      "tertiary": {
+        "role": "tertiary",
+        "displayName": "Archival Crest Gold",
+        "canonical": "#c99a3b",
+        "tonalRamp": ["#3d2b09", "#5c4212", "#87631d", "#c99a3b", "#ddb45e", "#ebd094", "#f5e6c3", "#fbf6ea"]
+      },
+      "neutral-bg": {
+        "role": "neutral",
+        "displayName": "Unbleached Lokta",
+        "canonical": "#f6f2e9",
+        "tonalRamp": ["#2d2922", "#4e473c", "#746b5c", "#9d927f", "#c5b9a2", "#ddd4c2", "#efe9db", "#f6f2e9"]
+      },
+      "surface-sheet": {
+        "role": "neutral",
+        "displayName": "Cream Sheet",
+        "canonical": "#fffdf8",
+        "tonalRamp": ["#1f2a3e", "#4e5a70", "#7d889c", "#b0b8c7", "#ddd4c2", "#efe9db", "#fbf8f1", "#fffdf8"]
+      },
+      "ledger-paid": {
+        "role": "semantic",
+        "displayName": "Settled Emerald",
+        "canonical": "#1f7a5c",
+        "tonalRamp": ["#0b2b20", "#134736", "#185c45", "#1f7a5c", "#3fa17e", "#76c4a7", "#b7dfc9", "#eef7f2"]
+      },
+      "ledger-advance": {
+        "role": "semantic",
+        "displayName": "Advance Teal",
+        "canonical": "#0f766e",
+        "tonalRamp": ["#072c29", "#0c4540", "#0d5d56", "#0f766e", "#2d9c93", "#6bc3bc", "#b2deda", "#ebf7f6"]
+      }
+    },
+    "typographyMeta": {
+      "display": { "displayName": "Source Serif 4 Display", "purpose": "Page headings, mastheads, and KPI totals." },
+      "headline": { "displayName": "Source Serif 4 Headline", "purpose": "Dialog headers, ledger names, and print titles." },
+      "title": { "displayName": "IBM Plex Sans Title", "purpose": "Card titles and table section headers." },
+      "body": { "displayName": "IBM Plex Sans Body", "purpose": "Front-desk tables, forms, buttons, and BS dates with tabular-nums." },
+      "label": { "displayName": "IBM Plex Mono Code", "purpose": "Default-hidden internal IDs and receipt numbers only." }
+    },
+    "shadows": [
+      {
+        "name": "sheet",
+        "value": "0 1px 2px rgba(24, 41, 74, 0.04), 0 6px 18px rgba(24, 41, 74, 0.05)",
+        "purpose": "Subtle ambient grounding under Lokta cream cards."
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease-standard",
+        "value": "cubic-bezier(0.22, 1, 0.36, 1)",
+        "purpose": "Crisp color and focus transitions on interactive counter controls."
+      }
+    ],
+    "breakpoints": [
+      { "name": "sm", "value": "640px" },
+      { "name": "md", "value": "768px" },
+      { "name": "lg", "value": "1024px" },
+      { "name": "xl", "value": "1280px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button (Vermilion Stamp)",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Primary billing and receipt collection action button.",
+      "html": "<button class=\"ds-btn-primary\">Generate Monthly Bills</button>",
+      "css": ".ds-btn-primary { display:inline-flex; align-items:center; gap:8px; height:36px; padding:0 16px; border-radius:8px; border:1px solid #9d3b26; background:#b84a32; color:#fffdf8; font-family:'IBM Plex Sans',sans-serif; font-size:13px; font-weight:600; cursor:pointer; transition:background 0.15s; } .ds-btn-primary:hover { background:#9d3b26; } .ds-btn-primary:focus-visible { outline:2px solid #b84a32; outline-offset:2px; }"
+    },
+    {
+      "name": "Indigo Counter Button",
+      "kind": "button",
+      "refersTo": "button-indigo",
+      "description": "Secondary structural action for receiving parent advance deposits.",
+      "html": "<button class=\"ds-btn-indigo\">Receive Advance</button>",
+      "css": ".ds-btn-indigo { display:inline-flex; align-items:center; gap:8px; height:36px; padding:0 16px; border-radius:8px; border:1px solid #101d36; background:#18294a; color:#fffdf8; font-family:'IBM Plex Sans',sans-serif; font-size:13px; font-weight:600; cursor:pointer; transition:background 0.15s; } .ds-btn-indigo:hover { background:#101d36; } .ds-btn-indigo:focus-visible { outline:2px solid #b84a32; outline-offset:2px; }"
+    },
+    {
+      "name": "Lokta Form Input",
+      "kind": "input",
+      "refersTo": "input-field",
+      "description": "Warm cream input field with crisp hairline stroke and vermilion focus ring.",
+      "html": "<input class=\"ds-input\" type=\"text\" placeholder=\"Search student name or class...\" />",
+      "css": ".ds-input { height:36px; width:100%; border-radius:8px; border:1px solid #c5b9a2; background:#fffdf8; color:#18294a; padding:6px 12px; font-family:'IBM Plex Sans',sans-serif; font-size:13px; } .ds-input::placeholder { color:#68738a; } .ds-input:focus { outline:none; border-color:#b84a32; box-shadow:0 0 0 2px rgba(184,74,50,0.2); }"
+    },
+    {
+      "name": "Lokta Register Card",
+      "kind": "card",
+      "refersTo": "card-sheet",
+      "description": "Elevated cream sheet container bordered by 1px archival rules.",
+      "html": "<div class=\"ds-card\"><h3 class=\"ds-card-title\">Monthly Collection</h3><p class=\"ds-card-sub\">Bikram Sambat 2083 ledger summary</p></div>",
+      "css": ".ds-card { border-radius:12px; border:1px solid #ddd4c2; background:#fffdf8; padding:20px; color:#1f2a3e; box-shadow:0 1px 2px rgba(24,41,74,0.04), 0 6px 18px rgba(24,41,74,0.05); } .ds-card-title { margin:0; font-family:'Source Serif 4',Georgia,serif; font-size:16px; font-weight:600; color:#18294a; } .ds-card-sub { margin:4px 0 0; font-family:'IBM Plex Sans',sans-serif; font-size:12px; color:#4e5a70; }"
+    },
+    {
+      "name": "Proportional Settlement Bar",
+      "kind": "custom",
+      "refersTo": "card-sheet",
+      "description": "Signature multi-segment bar showing Paid, Advance Applied, Scholarship, and Due proportions.",
+      "html": "<div class=\"ds-settle\"><div class=\"ds-settle-bar\"><span style=\"width:55%;background:#1f7a5c\"></span><span style=\"width:15%;background:#0f766e\"></span><span style=\"width:10%;background:#c99a3b\"></span><span style=\"width:20%;background:#b84a32\"></span></div></div>",
+      "css": ".ds-settle { border-radius:8px; border:1px solid #ddd4c2; background:#fbf8f1; padding:12px; } .ds-settle-bar { display:flex; height:10px; width:100%; overflow:hidden; border-radius:999px; background:#e6decb; }"
+    },
+    {
+      "name": "Official Counter Seal Tag",
+      "kind": "chip",
+      "refersTo": "button-primary",
+      "description": "Understated uppercase stamp tag identifying the live front-desk receipt desk.",
+      "html": "<span class=\"ds-stamp\">Official Counter</span>",
+      "css": ".ds-stamp { display:inline-flex; align-items:center; border-radius:6px; border:1px solid rgba(184,74,50,0.6); background:rgba(250,230,225,0.5); padding:4px 10px; font-family:'IBM Plex Sans',sans-serif; font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:0.06em; color:#942e1b; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Himalayan School Register",
+    "overview": "Designed specifically for daytime front-desk reception and fee counter work at Bal Batika Montessori School (Tulsipur-6, Dang, Nepal), this system trades generic royal-blue SaaS glare for an archival Nepali stationery grammar: warm unbleached lokta paper grounds, deep Himalayan indigo chrome for structural navigation, and restrained terracotta-vermilion stamp accents for high-priority counter actions.\n\nEvery screen operates as a crisp web productivity tool first. Typography, spacing, and 1px hairline grids ensure dense fee ledgers, Bikram Sambat (BS) monthly schedules, scholarship adjustments, and NPR settlements scan rapidly without visual noise, while printable A4 slips transition cleanly to plain ink-on-white receipts.",
+    "keyCharacteristics": [
+      "Warm daytime paper canvas paired with deep indigo structural rail (#18294a)",
+      "High-legibility serif-to-sans hierarchy (Source Serif 4 headings, IBM Plex Sans tables and forms)",
+      "Tabular numeric alignment across all currency (Rs.), ledger Dr/Cr/Balance, and roll columns",
+      "Default-hidden internal IDs (student_code, invoice_number, receipt_number) rendered in quiet small monospace when explicitly toggled visible",
+      "Single proportional visual move (SettlementBar) decomposing Gross Charges, Scholarship, Advance Applied, Paid Cash, and Remaining Due"
+    ],
+    "rules": [
+      {
+        "name": "The Stamped Accent Rule",
+        "body": "Vermilion Stamp is reserved for the active navigation route, active tab rule, and the single primary counter action per view. Never tint whole table surfaces or informational panels in red/vermilion unless indicating overdue balance due.",
+        "section": "colors"
+      },
+      {
+        "name": "The No-Kicker Rule",
+        "body": "Headings state their surface directly without small uppercase eyebrows or kickers stacked above them.",
+        "section": "typography"
+      },
+      {
+        "name": "The Flat-Register Rule",
+        "body": "Never apply thick one-sided accent bars (border-l-4, border-t-4) to rounded cards or dashboard KPI boxes. Convey state via full 1px borders, semantic tinted wells, badges, or icons.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do default initial sessions to Lokta Paper Light (#f6f2e9 / #fffdf8) for daytime front-desk counter legibility; honor explicit dark-mode toggle via localStorage.",
+      "Do enforce tabular-nums and right-alignment on every NPR (Rs.) figure, discount deduction, advance balance, and ledger balance.",
+      "Do keep all internal record IDs (student_code, invoice_number, receipt_number) hidden by default in TableColumnToggle and render them in 11px muted monospace when enabled.",
+      "Do preserve high-contrast plain white print styles inside #printable-document with .no-print hiding all dashboard chrome during A4 printing."
+    ],
+    "donts": [
+      "Don't place kickers or eyebrows above page/card headings.",
+      "Don't decorate rounded KPI cards or list rows with one-sided thick borders (border-l-4 / border-t-4) or gradient text.",
+      "Don't substitute Unicode emojis for lucide-react icons or SchoolCrest vector artwork.",
+      "Don't omit discount, scholarship label, or advance applied lines from printable fee receipts (FEE RECEIPT / ADVANCE RECEIPT)."
+    ]
+  }
+}
