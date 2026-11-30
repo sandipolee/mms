@@ -25,13 +25,13 @@ export function SettlementBar({
   const pctDue = Math.max(0, 100 - pctPaid - pctAdvance - pctDiscount);
 
   return (
-    <div className="rounded-[10px] border border-[var(--border)] bg-[var(--surface-muted)] p-3.5">
-      <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+    <div className="rounded-[10px] border border-[var(--border)] bg-[var(--surface-muted)] p-3">
+      <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-xs">
         <span className="font-semibold text-[var(--text-primary)]">
           Fee Breakdown {gross > 0 ? `(${formatNPR(gross)} Gross)` : ''}
         </span>
         {advanceCreditHeld > 0 && (
-          <span className="rounded-full border border-teal-200 bg-teal-50 px-2.5 py-0.5 text-[11px] font-semibold text-teal-700 dark:border-teal-900/60 dark:bg-teal-950/50 dark:text-teal-300">
+          <span className="rounded-full border border-teal-200 bg-teal-50 px-2 py-0.5 text-[11px] font-semibold text-teal-700 dark:border-teal-900/60 dark:bg-teal-950/50 dark:text-teal-300">
             Available Advance: {formatNPR(advanceCreditHeld)}
           </span>
         )}
@@ -68,7 +68,7 @@ export function SettlementBar({
         )}
       </div>
 
-      <div className="mt-2.5 flex flex-wrap items-center gap-x-5 gap-y-1 text-[11px] font-medium tabular-nums text-[var(--text-secondary)]">
+      <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] font-medium tabular-nums text-[var(--text-secondary)]">
         <span className="inline-flex items-center gap-1.5">
           <span className="h-2 w-2 rounded-full bg-[#22C55E]" />
           Paid: <strong className="text-emerald-600 dark:text-[#4ADE80]">{formatNPR(paidCash)}</strong>

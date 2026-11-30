@@ -129,21 +129,11 @@ export function DashboardClient({
   return (
     <div className="space-y-6">
       {/* Page Title & Primary Actions */}
-      <div className="flex flex-col gap-4 border-b border-[var(--border)] pb-5 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-3 border-b border-[var(--border)] pb-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-[var(--text-primary)] sm:text-[28px]">
             Dashboard
           </h1>
-          <p className="mt-1 flex flex-wrap items-center gap-2 text-sm text-[var(--text-secondary)]">
-            <span>
-              Welcome back, <strong className="font-semibold text-[var(--text-primary)]">{userFirstName}</strong>
-            </span>
-            <span>•</span>
-            <span className="inline-flex items-center gap-1.5 font-medium">
-              <CalendarDays className="h-3.5 w-3.5 text-[#2459C5] dark:text-[#4F8CFF]" />
-              Academic Year: {currentSessionName} ({stats.currentBsMonthLabel} BS)
-            </span>
-          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">

@@ -1,5 +1,7 @@
 'use client';
 
+import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { formatNPR, numberToWordsNPR } from '@/lib/utils';
 import { adToBs, getBSMonthName } from '@/lib/nepali-date';
 import type { InvoiceLineItem, SchoolSettings } from '@/types/database';
@@ -47,7 +49,7 @@ interface PrintableReceiptProps {
   currentAdvanceAvailable: number;
 }
 
-function ReceiptQuarterCopy({
+function ReceiptCopy({
   copyLabel,
   payment,
   studentMeta,
@@ -117,82 +119,108 @@ function ReceiptQuarterCopy({
     }
   }
 
+  const totalTableRows =
+    lines.length +
+    (!isAdvance && payment.discount_amount > 0 ? 1 : 0) +
+    (!isAdvance && payment.invoice_advance_applied > 0 ? 1 : 0) +
+    (isAdvance ? 1 : 3);
+  const isDense = totalTableRows >= 10;
+  const cellPadClass = isDense ? 'py-[1.5px]' : 'py-[2.5px]';
+
   return (
-    <section className="receipt-quarter-copy flex flex-col justify-between border border-neutral-400 bg-white p-3 text-black">
+    <section className="receipt-copy flex flex-col justify-between bg-white text-[#0F172A]">
       <div>
         {/* Top Row: Original Logo + School Identity + Copy Label */}
-        <div className="flex items-start justify-between gap-2 border-b border-black pb-1.5">
-          <div className="flex items-center gap-2 min-w-0">
+        <div className="flex items-start justify-between gap-1.5 border-b border-[#0F172A] pb-1.5">
+          <div className="flex min-w-0 flex-1 items-center gap-1.5">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={logoSrc}
-              alt="School Logo"
+              alt="Bal Batika Montessori School Logo"
               className="h-9 w-9 shrink-0 rounded-full border border-neutral-300 object-contain"
             />
-            <div className="min-w-0 leading-tight">
-              <h2 className="truncate text-[11px] font-bold tracking-tight text-black">{schoolTitle}</h2>
-              <p className="truncate text-[9px] text-neutral-800">{schoolAddress}</p>
-              {schoolPhone && <p className="text-[8.5px] text-neutral-800">Phone: {schoolPhone}</p>}
+            <div className="min-w-0 leading-[1.15]">
+              <h2 className="break-words text-[9.5pt] font-bold tracking-tight text-[#123778]">{schoolTitle}</h2>
+              <p className="break-words text-[7.5pt] text-[#1E293B]">{schoolAddress}</p>
+              {schoolPhone && <p className="text-[7pt] text-[#334155]">Phone: {schoolPhone}</p>}
             </div>
           </div>
           <div className="shrink-0 text-right">
-            <span className="inline-block border border-black px-1.5 py-0.5 text-[8.5px] font-bold uppercase tracking-wide text-black">
+            <span className="inline-block whitespace-nowrap border border-[#0F172A] px-1.5 py-0.5 text-[7.5pt] font-bold uppercase tracking-wide text-[#0F172A]">
               {copyLabel}
             </span>
-            <p className="mt-0.5 text-[8px] font-semibold uppercase text-neutral-700">
+            <p className="mt-0.5 whitespace-nowrap text-[7pt] font-semibold uppercase text-[#334155]">
               {isAdvance ? 'Advance Receipt' : 'Fee Receipt'}
             </p>
           </div>
         </div>
 
-        {/* Compact Student & Receipt Metadata */}
-        <div className="mt-1.5 grid grid-cols-2 gap-x-2 gap-y-0.5 text-[9.5px] leading-tight">
-          <div>
-            <span className="text-neutral-700">Receipt No: </span>
-            <strong className="font-mono">{payment.receipt_number}</strong>
+        {/* Student & Receipt Metadata */}
+        <div className="mt-1.5 space-y-0.5 text-[8pt] leading-[1.25]">
+          <div className="flex items-baseline justify-between gap-2">
+            <div className="min-w-0">
+              <span className="text-[#334155]">Receipt No: </span>
+              <strong className="font-mono text-black">{payment.receipt_number}</strong>
+            </div>
+            <div className="shrink-0 text-right">
+              <span className="text-[#334155]">Date (BS): </span>
+              <strong className="text-black">{bsDate}</strong>
+            </div>
           </div>
-          <div className="text-right">
-            <span className="text-neutral-700">Date (BS): </span>
-            <strong>{bsDate}</strong>
+          <div className="break-words">
+            <span className="text-[#334155]">Student: </span>
+            <strong className="text-black">{payment.student_name}</strong>
           </div>
-          <div className="truncate">
-            <span className="text-neutral-700">Student: </span>
-            <strong>{payment.student_name}</strong>
+          <div className="flex items-baseline justify-between gap-2">
+            <div className="min-w-0 break-words">
+              <span className="text-[#334155]">Class: </span>
+              <strong className="text-black">{studentMeta?.class_name || '-'}</strong>
+              {studentMeta?.roll_number ? ` (Roll ${String(studentMeta.roll_number).padStart(2, '0')})` : ''}
+            </div>
+            <div className="shrink-0 text-right">
+              <span className="text-[#334155]">Session: </span>
+              <strong className="text-black">{academicYearName}</strong>
+            </div>
           </div>
-          <div className="text-right">
-            <span className="text-neutral-700">Class: </span>
-            <strong>{studentMeta?.class_name || '-'}</strong>
-            {studentMeta?.roll_number ? ` (Roll ${String(studentMeta.roll_number).padStart(2, '0')})` : ''}
-          </div>
-          <div className="truncate">
-            <span className="text-neutral-700">Session: </span>
-            <strong>{academicYearName}</strong>
-          </div>
-          <div className="text-right truncate">
-            <span className="text-neutral-700">Month/Period: </span>
-            <strong>{periodLabel}</strong>
+          <div className="break-words">
+            <span className="text-[#334155]">Month/Period: </span>
+            <strong className="text-black">{periodLabel}</strong>
           </div>
         </div>
 
-        {/* Fee Particulars Table (Matches Physical Receipt Structure) */}
-        <table className="mt-1.5 w-full border-collapse border border-black text-[9px] leading-tight">
+        {/* Fee Particulars Table */}
+        <table
+          className={`mt-1.5 w-full table-fixed border-collapse border border-[#0F172A] text-black ${
+            isDense ? 'text-[7.5pt] leading-[1.15]' : 'text-[8pt] leading-[1.2]'
+          }`}
+        >
+          <colgroup>
+            <col style={{ width: '7mm' }} />
+            <col />
+            <col style={{ width: '22mm' }} />
+            <col style={{ width: '18mm' }} />
+          </colgroup>
           <thead>
-            <tr className="bg-neutral-100 font-bold text-black">
-              <th className="w-7 border border-black px-1 py-0.5 text-center">S.N</th>
-              <th className="border border-black px-1.5 py-0.5 text-left">Particulars</th>
-              <th className="w-20 border border-black px-1.5 py-0.5 text-right">Amount ({currency})</th>
-              <th className="w-16 border border-black px-1 py-0.5 text-left">Remarks</th>
+            <tr className="bg-[#F3F4F6] font-bold text-[#0F172A]">
+              <th className={`border border-[#0F172A] px-1 ${cellPadClass} text-center`}>S.N</th>
+              <th className={`border border-[#0F172A] px-1.5 ${cellPadClass} text-left`}>Particulars</th>
+              <th className={`border border-[#0F172A] px-1.5 ${cellPadClass} text-right whitespace-nowrap`}>
+                Amount ({currency})
+              </th>
+              <th className={`border border-[#0F172A] px-1 ${cellPadClass} text-left`}>Remarks</th>
             </tr>
           </thead>
           <tbody>
             {lines.map((line, idx) => (
               <tr key={`${line.particulars}-${idx}`}>
-                <td className="border border-black px-1 py-0.5 text-center">{idx + 1}</td>
-                <td className="border border-black px-1.5 py-0.5 font-medium">{line.particulars}</td>
-                <td className="border border-black px-1.5 py-0.5 text-right tabular-nums">
+                <td className={`border border-[#0F172A] px-1 ${cellPadClass} text-center`}>{idx + 1}</td>
+                <td className={`border border-[#0F172A] px-1.5 ${cellPadClass} font-medium break-words`}>
+                  {line.particulars}
+                </td>
+                <td className={`border border-[#0F172A] px-1.5 ${cellPadClass} text-right tabular-nums whitespace-nowrap`}>
                   {Number(line.amount).toLocaleString('en-NP', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </td>
-                <td className="border border-black px-1 py-0.5 text-[8px] text-neutral-700">
+                <td className={`border border-[#0F172A] px-1 ${cellPadClass} text-[7pt] text-[#334155] break-words`}>
                   {line.remarks || ''}
                 </td>
               </tr>
@@ -200,61 +228,67 @@ function ReceiptQuarterCopy({
 
             {!isAdvance && payment.discount_amount > 0 && (
               <tr>
-                <td className="border border-black px-1 py-0.5 text-center">•</td>
-                <td className="border border-black px-1.5 py-0.5">
+                <td className={`border border-[#0F172A] px-1 ${cellPadClass} text-center`}>•</td>
+                <td className={`border border-[#0F172A] px-1.5 ${cellPadClass} break-words`}>
                   Scholarship / Discount{payment.scholarship_label ? ` (${payment.scholarship_label})` : ''}
                 </td>
-                <td className="border border-black px-1.5 py-0.5 text-right tabular-nums">
+                <td className={`border border-[#0F172A] px-1.5 ${cellPadClass} text-right tabular-nums whitespace-nowrap`}>
                   -{Number(payment.discount_amount).toLocaleString('en-NP', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </td>
-                <td className="border border-black px-1 py-0.5 text-[8px]">Deduction</td>
+                <td className={`border border-[#0F172A] px-1 ${cellPadClass} text-[7pt] text-[#334155] break-words`}>
+                  Deduction
+                </td>
               </tr>
             )}
 
             {!isAdvance && payment.invoice_advance_applied > 0 && (
               <tr>
-                <td className="border border-black px-1 py-0.5 text-center">•</td>
-                <td className="border border-black px-1.5 py-0.5">Adjusted from Advance</td>
-                <td className="border border-black px-1.5 py-0.5 text-right tabular-nums">
+                <td className={`border border-[#0F172A] px-1 ${cellPadClass} text-center`}>•</td>
+                <td className={`border border-[#0F172A] px-1.5 ${cellPadClass} break-words`}>
+                  Adjusted from Advance
+                </td>
+                <td className={`border border-[#0F172A] px-1.5 ${cellPadClass} text-right tabular-nums whitespace-nowrap`}>
                   -{Number(payment.invoice_advance_applied).toLocaleString('en-NP', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </td>
-                <td className="border border-black px-1 py-0.5 text-[8px]">Advance</td>
+                <td className={`border border-[#0F172A] px-1 ${cellPadClass} text-[7pt] text-[#334155] break-words`}>
+                  Advance
+                </td>
               </tr>
             )}
 
             {!isAdvance && (
               <tr className="font-semibold">
-                <td colSpan={2} className="border border-black px-1.5 py-0.5 text-right">
+                <td colSpan={2} className={`border border-[#0F172A] px-1.5 ${cellPadClass} text-right`}>
                   Total Amount
                 </td>
-                <td className="border border-black px-1.5 py-0.5 text-right tabular-nums">
+                <td className={`border border-[#0F172A] px-1.5 ${cellPadClass} text-right tabular-nums whitespace-nowrap`}>
                   {Number(payment.invoice_total).toLocaleString('en-NP', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </td>
-                <td className="border border-black px-1 py-0.5" />
+                <td className={`border border-[#0F172A] px-1 ${cellPadClass}`} />
               </tr>
             )}
 
-            <tr className="bg-neutral-100 font-bold">
-              <td colSpan={2} className="border border-black px-1.5 py-0.5 text-right">
+            <tr className="bg-[#F3F4F6] font-bold">
+              <td colSpan={2} className={`border border-[#0F172A] px-1.5 ${cellPadClass} text-right break-words`}>
                 Amount Paid ({payment.payment_method})
               </td>
-              <td className="border border-black px-1.5 py-0.5 text-right tabular-nums">
+              <td className={`border border-[#0F172A] px-1.5 ${cellPadClass} text-right tabular-nums whitespace-nowrap`}>
                 {Number(payment.amount_paid).toLocaleString('en-NP', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
               </td>
-              <td className="border border-black px-1 py-0.5 text-[8px]">
+              <td className={`border border-[#0F172A] px-1 ${cellPadClass} text-[7pt] font-normal text-[#334155] break-words`}>
                 {payment.reference_number || ''}
               </td>
             </tr>
 
             {!isAdvance && (
               <tr className="font-semibold">
-                <td colSpan={2} className="border border-black px-1.5 py-0.5 text-right">
+                <td colSpan={2} className={`border border-[#0F172A] px-1.5 ${cellPadClass} text-right`}>
                   Remaining Balance
                 </td>
-                <td className="border border-black px-1.5 py-0.5 text-right tabular-nums">
+                <td className={`border border-[#0F172A] px-1.5 ${cellPadClass} text-right tabular-nums whitespace-nowrap`}>
                   {Number(payment.invoice_balance).toLocaleString('en-NP', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </td>
-                <td className="border border-black px-1 py-0.5 text-[8px]">
+                <td className={`border border-[#0F172A] px-1 ${cellPadClass} text-[7pt] text-[#334155] break-words`}>
                   {payment.invoice_balance <= 0 ? 'Settled' : 'Due'}
                 </td>
               </tr>
@@ -264,13 +298,19 @@ function ReceiptQuarterCopy({
       </div>
 
       {/* Footer: Words + Authorized Signature */}
-      <div className="mt-1.5 flex items-end justify-between gap-2 text-[9px]">
-        <div className="min-w-0 leading-tight">
-          <p className="truncate font-semibold">In Words: {numberToWordsNPR(payment.amount_paid)}</p>
-          {payment.remarks && <p className="truncate text-[8px] text-neutral-700">Note: {payment.remarks}</p>}
+      <div className="mt-1.5 pt-1">
+        <div className="space-y-0.5 text-[7.5pt] leading-[1.2]">
+          <p className="break-words font-semibold text-black">
+            In Words: {numberToWordsNPR(payment.amount_paid)}
+          </p>
+          {payment.remarks && (
+            <p className="break-words text-[7pt] text-[#334155]">
+              Note: {payment.remarks}
+            </p>
+          )}
         </div>
-        <div className="shrink-0 pt-3 text-center">
-          <div className="w-28 border-t border-black pt-0.5 text-[8.5px] font-semibold">
+        <div className={`flex justify-end ${isDense ? 'mt-3' : 'mt-5'}`}>
+          <div className="w-32 border-t border-[#0F172A] pt-0.5 text-center text-[7.5pt] font-semibold text-[#0F172A]">
             Authorized Signature
           </div>
         </div>
@@ -280,17 +320,33 @@ function ReceiptQuarterCopy({
 }
 
 /**
- * Dual Quarter-A4 Print Sheet:
- * Renders two identical 105mm x 148.5mm receipt copies arranged vertically on one A4 page (210mm x 297mm).
+ * Dual A6 Print Sheet:
+ * Renders two identical 105mm x 148.5mm receipt copies side-by-side in the top half of one A4 Portrait page (210mm x 297mm).
  */
 export function PrintableReceipt(props: PrintableReceiptProps) {
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+    document.documentElement.classList.add('receipt-print-mode');
+    document.body.classList.add('receipt-print-mode');
+    return () => {
+      document.documentElement.classList.remove('receipt-print-mode');
+      document.body.classList.remove('receipt-print-mode');
+    };
+  }, []);
+
+  const copies = (
+    <>
+      <ReceiptCopy {...props} copyLabel="SCHOOL COPY" />
+      <ReceiptCopy {...props} copyLabel="PARENT COPY" />
+    </>
+  );
+
   return (
-    <div
-      id="printable-document"
-      className="receipt-a4-sheet mx-auto flex flex-col items-start bg-white text-black shadow-xs print:shadow-none"
-    >
-      <ReceiptQuarterCopy {...props} copyLabel="SCHOOL COPY" />
-      <ReceiptQuarterCopy {...props} copyLabel="PARENT COPY" />
-    </div>
+    <>
+      <div className="receipt-preview-sheet no-print shadow-xs">{copies}</div>
+      {mounted && createPortal(<div className="receipt-print-wrapper">{copies}</div>, document.body)}
+    </>
   );
 }

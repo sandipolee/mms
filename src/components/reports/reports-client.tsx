@@ -378,18 +378,13 @@ export function ReportsClient({
     <div className="space-y-5">
       {/* Header */}
       <div className="no-print flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-start gap-3">
-          <div className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] bg-[#123778] text-white dark:bg-[#4F8CFF] dark:text-[#0F172A]">
+        <div className="flex items-center gap-3">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] bg-[#123778] text-white dark:bg-[#4F8CFF] dark:text-[#0F172A]">
             <BarChart3 className="h-5 w-5" />
           </div>
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight text-[var(--text-primary)]">
-              Reports
-            </h1>
-            <p className="text-sm text-[var(--text-secondary)]">
-              Fee collection, outstanding dues, scholarships, and class-wise student analytics
-            </p>
-          </div>
+          <h1 className="text-2xl font-bold tracking-tight text-[var(--text-primary)]">
+            Reports
+          </h1>
         </div>
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" onClick={handleExport}>

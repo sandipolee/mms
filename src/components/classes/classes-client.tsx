@@ -185,18 +185,13 @@ export function ClassesClient({
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-start gap-3">
-          <div className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] bg-[#123778] text-white dark:bg-[#4F8CFF] dark:text-[#0F172A]">
+        <div className="flex items-center gap-3">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] bg-[#123778] text-white dark:bg-[#4F8CFF] dark:text-[#0F172A]">
             <Users className="h-5 w-5" />
           </div>
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight text-[var(--text-primary)]">
-              Classes &amp; Academic Sessions
-            </h1>
-            <p className="text-sm text-[var(--text-secondary)]">
-              Manage Montessori grades (PG, Nursery, LKG, UKG, Grade One), teachers, and capacities
-            </p>
-          </div>
+          <h1 className="text-2xl font-bold tracking-tight text-[var(--text-primary)]">
+            Classes &amp; Academic Sessions
+          </h1>
         </div>
         {isAdmin && (
           <div className="flex gap-2">

@@ -101,18 +101,13 @@ export function SettingsClient({
   return (
     <div className="space-y-5">
       {/* Header */}
-      <div className="flex items-start gap-3">
-        <div className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] bg-[#123778] text-white dark:bg-[#4F8CFF] dark:text-[#0F172A]">
+      <div className="flex items-center gap-3">
+        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] bg-[#123778] text-white dark:bg-[#4F8CFF] dark:text-[#0F172A]">
           <Settings className="h-5 w-5" />
         </div>
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-[var(--text-primary)]">
-            Settings
-          </h1>
-          <p className="text-sm text-[var(--text-secondary)]">
-            Configure school identity, fee &amp; receipt defaults, academic year, and staff role access
-          </p>
-        </div>
+        <h1 className="text-2xl font-bold tracking-tight text-[var(--text-primary)]">
+          Settings
+        </h1>
       </div>
 
       {/* 4 Underline Tabs matching Bottom-Right Mockup */}
