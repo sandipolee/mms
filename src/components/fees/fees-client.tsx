@@ -32,6 +32,7 @@ import {
   FileSpreadsheet,
   ChevronDown,
   ChevronRight,
+  Scale,
 } from 'lucide-react';
 import type { SheetData } from 'write-excel-file/browser';
 import { createClient } from '@/lib/supabase/client';
@@ -59,6 +60,14 @@ const ConsolidatedPaymentModal = dynamic(
     ),
   { ssr: false }
 );
+const ReconciliationModal = dynamic(
+  () =>
+    import('@/components/fees/reconciliation-modal').then(
+      (m) => m.ReconciliationModal
+    ),
+  { ssr: false }
+);
+import type { ReconciliationTarget } from '@/components/fees/reconciliation-modal';
 import {
   TableColumnToggle,
   useTableCustomization,
@@ -72,7 +81,10 @@ import type {
   FeeCategoryType,
   FeeFrequency,
   FeeStructure,
+  FinancialRecordStatus,
+  FinancialReconciliation,
   InvoiceLineItem,
+  InvoiceRecordStatus,
   SchoolClass,
   SchoolSettings,
   UserRole,
@@ -99,6 +111,7 @@ export interface BillingStudent {
   id: string;
   student_code: string;
   full_name: string;
+  address?: string;
   class_id: string | null;
   class_name: string;
   roll_number?: number | null;
@@ -137,6 +150,10 @@ interface InvoiceRow {
   paid_amount: number;
   balance_amount: number;
   status: string;
+  record_status?: InvoiceRecordStatus;
+  reconciliation_reason?: string | null;
+  reconciled_at?: string | null;
+  reconciled_by?: string | null;
   remarks: string | null;
 }
 
@@ -173,6 +190,12 @@ interface PaymentRow {
   payment_method: string;
   reference_number: string | null;
   remarks: string | null;
+  record_status?: FinancialRecordStatus;
+  reconciled_from_payment_id?: string | null;
+  reconciled_by_payment_id?: string | null;
+  reconciliation_reason?: string | null;
+  reconciled_at?: string | null;
+  reconciled_by?: string | null;
 }
 
 function computeStudentDiscount(
@@ -208,6 +231,7 @@ export function FeesClient({
   students: initialStudents,
   initialInvoices,
   initialPayments,
+  initialReconciliations = [],
   settings,
   userId,
   userRole,
@@ -225,6 +249,7 @@ export function FeesClient({
   students: BillingStudent[];
   initialInvoices: InvoiceRow[];
   initialPayments: PaymentRow[];
+  initialReconciliations?: FinancialReconciliation[];
   settings: SchoolSettings | null;
   userId: string;
   userRole: UserRole;
@@ -239,7 +264,7 @@ export function FeesClient({
   const schoolTitle = settings?.school_name || 'Bal Batika Montessori School';
   const todayBs = getTodayBS();
   const canEditStructures = ['Administrator', 'Principal', 'Accountant'].includes(userRole);
-  const canDeleteBilling = ['Administrator', 'Principal', 'Accountant'].includes(userRole);
+  const canReconcile = ['Administrator', 'Principal'].includes(userRole);
 
   const [tab, setTab] = useState<'ledger' | 'generate' | 'structures'>(initialTab);
   const [genMode, setGenMode] = useState<'bulk' | 'single'>(initialGenMode);
@@ -270,6 +295,9 @@ export function FeesClient({
 
   const [invoices, setInvoices] = useState<InvoiceRow[]>(initialInvoices);
   const [payments, setPayments] = useState<PaymentRow[]>(initialPayments);
+  const [reconciliations, setReconciliations] =
+    useState<FinancialReconciliation[]>(initialReconciliations);
+  const [reconcileTarget, setReconcileTarget] = useState<ReconciliationTarget | null>(null);
 
   // Ledger state
   const [ledgerStudentId, setLedgerStudentId] = useState(
@@ -652,18 +680,23 @@ export function FeesClient({
   }
 
   async function reloadInvoicesAndPayments() {
-    const [{ data: invData }, { data: payData }, { data: allocData }] = await Promise.all([
+    const [{ data: invData }, { data: payData }, { data: allocData }, { data: recData }] = await Promise.all([
       supabase
         .from('fee_invoices')
-        .select('*, students(student_code, full_name), classes(name)')
+        .select('id, invoice_number, invoice_title, student_id, class_id, academic_session_id, billing_month_bs, billing_year_bs, due_date, created_at, tuition_amount, admission_amount, exam_amount, other_amount, custom_charge_label, custom_charge_amount, line_items, advance_applied, discount_amount, scholarship_label, total_amount, paid_amount, balance_amount, status, record_status, reconciliation_reason, reconciled_at, reconciled_by, remarks, students(student_code, full_name), classes(name)')
         .order('created_at', { ascending: false }),
       supabase
         .from('fee_payments')
-        .select('*, students(student_code, full_name), fee_invoices(invoice_number, invoice_title, billing_month_bs, billing_year_bs, total_amount, discount_amount, scholarship_label, tuition_amount, admission_amount, exam_amount, other_amount, custom_charge_label, custom_charge_amount, line_items, advance_applied, balance_amount)')
+        .select('id, receipt_number, invoice_id, payment_type, student_id, payment_date, created_at, amount_paid, advance_used, payment_method, reference_number, remarks, record_status, reconciled_from_payment_id, reconciled_by_payment_id, reconciliation_reason, reconciled_at, reconciled_by, students(student_code, full_name)')
         .order('created_at', { ascending: false }),
       supabase
         .from('fee_payment_allocations')
         .select('id, payment_id, invoice_id, allocated_amount, advance_allocated'),
+      supabase
+        .from('financial_reconciliations')
+        .select('id, entity_type, original_entity_id, replacement_entity_id, correction_type, reason, original_snapshot, corrected_snapshot, performed_by, created_at')
+        .order('created_at', { ascending: false })
+        .limit(100),
     ]);
 
     const nextInvoices: InvoiceRow[] = (invData || []).map((i) => {
@@ -697,6 +730,10 @@ export function FeesClient({
         paid_amount: Number(i.paid_amount),
         balance_amount: Number(i.balance_amount),
         status: i.status,
+        record_status: ((i as { record_status?: string }).record_status || 'Active') as InvoiceRecordStatus,
+        reconciliation_reason: (i as { reconciliation_reason?: string | null }).reconciliation_reason || null,
+        reconciled_at: (i as { reconciled_at?: string | null }).reconciled_at || null,
+        reconciled_by: (i as { reconciled_by?: string | null }).reconciled_by || null,
         remarks: i.remarks || null,
       };
     });
@@ -716,30 +753,22 @@ export function FeesClient({
         advance_allocated: Number(a.advance_allocated || 0),
         invoice_total: inv?.total_amount,
         invoice_balance_after: inv?.balance_amount,
+        tuition_amount: inv?.tuition_amount,
+        admission_amount: inv?.admission_amount,
+        exam_amount: inv?.exam_amount,
+        other_amount: inv?.other_amount,
+        custom_charge_label: inv?.custom_charge_label,
+        custom_charge_amount: inv?.custom_charge_amount,
+        discount_amount: inv?.discount_amount,
+        scholarship_label: inv?.scholarship_label,
+        line_items: inv?.line_items,
       });
       allocMap.set(a.payment_id, list);
     }
 
     const nextPayments: PaymentRow[] = (payData || []).map((p) => {
       const st = p.students as unknown as { student_code: string; full_name: string } | null;
-      const inv = p.fee_invoices as unknown as {
-        invoice_number?: string;
-        invoice_title?: string | null;
-        billing_month_bs?: number;
-        billing_year_bs?: number;
-        total_amount?: number;
-        discount_amount?: number;
-        scholarship_label?: string | null;
-        tuition_amount?: number;
-        admission_amount?: number;
-        exam_amount?: number;
-        other_amount?: number;
-        custom_charge_label?: string | null;
-        custom_charge_amount?: number;
-        line_items?: InvoiceLineItem[];
-        advance_applied?: number;
-        balance_amount?: number;
-      } | null;
+      const inv = p.invoice_id ? invById.get(p.invoice_id) || null : null;
       const paymentType = (p.payment_type === 'Advance' ? 'Advance' : 'Invoice') as 'Invoice' | 'Advance';
       const mappedAllocs = allocMap.get(p.id) || (
         paymentType === 'Invoice' && p.invoice_id
@@ -754,6 +783,15 @@ export function FeesClient({
                 advance_allocated: 0,
                 invoice_total: Number(inv?.total_amount || 0),
                 invoice_balance_after: Number(inv?.balance_amount || 0),
+                tuition_amount: inv?.tuition_amount,
+                admission_amount: inv?.admission_amount,
+                exam_amount: inv?.exam_amount,
+                other_amount: inv?.other_amount,
+                custom_charge_label: inv?.custom_charge_label,
+                custom_charge_amount: inv?.custom_charge_amount,
+                discount_amount: inv?.discount_amount,
+                scholarship_label: inv?.scholarship_label,
+                line_items: inv?.line_items,
               },
             ]
           : []
@@ -795,29 +833,36 @@ export function FeesClient({
         payment_method: p.payment_method,
         reference_number: p.reference_number,
         remarks: p.remarks,
+        record_status: ((p as { record_status?: string }).record_status || 'Active') as FinancialRecordStatus,
+        reconciled_from_payment_id: (p as { reconciled_from_payment_id?: string | null }).reconciled_from_payment_id || null,
+        reconciled_by_payment_id: (p as { reconciled_by_payment_id?: string | null }).reconciled_by_payment_id || null,
+        reconciliation_reason: (p as { reconciliation_reason?: string | null }).reconciliation_reason || null,
+        reconciled_at: (p as { reconciled_at?: string | null }).reconciled_at || null,
+        reconciled_by: (p as { reconciled_by?: string | null }).reconciled_by || null,
       };
     });
 
     setInvoices(nextInvoices);
     setPayments(nextPayments);
+    if (recData) setReconciliations(recData as FinancialReconciliation[]);
     return { invoices: nextInvoices, payments: nextPayments };
   }
 
-  // Advance balance tracking per student
+  // Advance balance tracking per student (strictly active records)
   const studentAdvanceMap = useMemo(() => {
     const map = new Map<string, { deposited: number; applied: number; available: number }>();
     for (const s of students) {
       map.set(s.id, { deposited: 0, applied: 0, available: 0 });
     }
     for (const p of payments) {
-      if (p.payment_type === 'Advance') {
+      if (p.payment_type === 'Advance' && (p.record_status || 'Active') === 'Active') {
         const cur = map.get(p.student_id) || { deposited: 0, applied: 0, available: 0 };
         cur.deposited += p.amount_paid;
         map.set(p.student_id, cur);
       }
     }
     for (const inv of invoices) {
-      if (inv.advance_applied > 0) {
+      if (inv.advance_applied > 0 && inv.record_status !== 'Voided') {
         const cur = map.get(inv.student_id) || { deposited: 0, applied: 0, available: 0 };
         cur.applied += inv.advance_applied;
         map.set(inv.student_id, cur);
@@ -890,7 +935,7 @@ export function FeesClient({
 
       if (advAutoSettle) {
         const unpaidList = invoices
-          .filter((i) => i.student_id === advStudentId && i.balance_amount > 0)
+          .filter((i) => i.student_id === advStudentId && i.balance_amount > 0 && i.record_status !== 'Voided')
           .sort((a, b) => {
             if (a.billing_year_bs !== b.billing_year_bs) return a.billing_year_bs - b.billing_year_bs;
             if (a.billing_month_bs !== b.billing_month_bs) return a.billing_month_bs - b.billing_month_bs;
@@ -1423,27 +1468,6 @@ export function FeesClient({
     }
   }
 
-  async function handleDeleteUnpaidInvoice(inv: InvoiceRow) {
-    if (inv.paid_amount > 0 || inv.advance_applied > 0) {
-      toast.error('Cannot delete an invoice that already has payments or advance settlements applied.');
-      return;
-    }
-    if (!confirm(`Delete unpaid draft invoice ${inv.invoice_number} for ${inv.student_name}?`)) {
-      return;
-    }
-    setSaving(true);
-    try {
-      const { error } = await supabase.from('fee_invoices').delete().eq('id', inv.id);
-      if (error) throw error;
-      toast.success(`Invoice ${inv.invoice_number} deleted`);
-      await reloadInvoicesAndPayments();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to delete invoice');
-    } finally {
-      setSaving(false);
-    }
-  }
-
   async function handleShareReceipt(p: PaymentRow) {
     const summary = `${schoolTitle}\nReceipt: ${p.receipt_number}\nStudent: ${p.student_name} (${p.student_code})\nDate: ${adToBs(p.payment_date).readable} BS\nPaid: ${formatNPR(p.amount_paid, currency)} via ${p.payment_method}`;
     try {
@@ -1458,36 +1482,41 @@ export function FeesClient({
     }
   }
 
-  // Overall financial KPIs
-  const totalBilled = useMemo(() => invoices.reduce((s, i) => s + i.total_amount, 0), [invoices]);
-  const totalDiscounts = useMemo(() => invoices.reduce((s, i) => s + i.discount_amount, 0), [invoices]);
-  const totalCollected = useMemo(() => payments.reduce((s, p) => s + p.amount_paid, 0), [payments]);
-  const totalOutstanding = useMemo(() => invoices.reduce((s, i) => s + i.balance_amount, 0), [invoices]);
+  // Overall financial KPIs (active records only)
+  const activeInvoicesAll = useMemo(() => invoices.filter((i) => i.record_status !== 'Voided'), [invoices]);
+  const activePaymentsAll = useMemo(
+    () => payments.filter((p) => (p.record_status || 'Active') === 'Active'),
+    [payments]
+  );
+  const totalBilled = useMemo(() => activeInvoicesAll.reduce((s, i) => s + i.total_amount, 0), [activeInvoicesAll]);
+  const totalDiscounts = useMemo(() => activeInvoicesAll.reduce((s, i) => s + i.discount_amount, 0), [activeInvoicesAll]);
+  const totalCollected = useMemo(() => activePaymentsAll.reduce((s, p) => s + p.amount_paid, 0), [activePaymentsAll]);
+  const totalOutstanding = useMemo(() => activeInvoicesAll.reduce((s, i) => s + i.balance_amount, 0), [activeInvoicesAll]);
   const totalAdvanceHeld = useMemo(
     () => Array.from(studentAdvanceMap.values()).reduce((s, v) => s + v.available, 0),
     [studentAdvanceMap]
   );
 
-  // Student Ledger computations
+  // Student Ledger computations (active records only)
   const studentBalanceMap = useMemo(() => {
     const map = new Map<string, { billed: number; paid: number; discount: number; balance: number }>();
     for (const s of students) {
       map.set(s.id, { billed: 0, paid: 0, discount: 0, balance: 0 });
     }
-    for (const inv of invoices) {
+    for (const inv of activeInvoicesAll) {
       const cur = map.get(inv.student_id) || { billed: 0, paid: 0, discount: 0, balance: 0 };
       cur.billed += inv.total_amount;
       cur.discount += inv.discount_amount;
       cur.balance += inv.balance_amount;
       map.set(inv.student_id, cur);
     }
-    for (const pay of payments) {
+    for (const pay of activePaymentsAll) {
       const cur = map.get(pay.student_id) || { billed: 0, paid: 0, discount: 0, balance: 0 };
       cur.paid += pay.amount_paid;
       map.set(pay.student_id, cur);
     }
     return map;
-  }, [students, invoices, payments]);
+  }, [students, activeInvoicesAll, activePaymentsAll]);
 
   const ledgerStudentsFiltered = useMemo(() => {
     const q = ledgerSearch.trim().toLowerCase();
@@ -1521,16 +1550,24 @@ export function FeesClient({
     () => invoices.filter((i) => i.student_id === ledgerStudentId),
     [invoices, ledgerStudentId]
   );
+  const activeStudentInvoices = useMemo(
+    () => studentInvoices.filter((i) => i.record_status !== 'Voided'),
+    [studentInvoices]
+  );
   const studentPayments = useMemo(
     () => payments.filter((p) => p.student_id === ledgerStudentId),
     [payments, ledgerStudentId]
   );
+  const activeStudentPayments = useMemo(
+    () => studentPayments.filter((p) => (p.record_status || 'Active') === 'Active'),
+    [studentPayments]
+  );
   const latestStudentPayment = useMemo(() => {
-    if (studentPayments.length === 0) return null;
-    return [...studentPayments].sort((a, b) =>
+    if (activeStudentPayments.length === 0) return null;
+    return [...activeStudentPayments].sort((a, b) =>
       (b.created_at || b.payment_date).localeCompare(a.created_at || a.payment_date)
     )[0];
-  }, [studentPayments]);
+  }, [activeStudentPayments]);
 
   const ledgerEntries = useMemo(() => {
     type RawEntry = {
@@ -1558,6 +1595,7 @@ export function FeesClient({
         inv.exam_amount +
         inv.other_amount +
         inv.custom_charge_amount;
+      const isInactive = inv.record_status === 'Voided';
       raw.push({
         id: `inv-${inv.id}`,
         sortDate: inv.created_at || inv.due_date,
@@ -1567,10 +1605,10 @@ export function FeesClient({
           inv.invoice_title ||
           `${getBSMonthName(inv.billing_month_bs)} ${inv.billing_year_bs} BS Fee Bill`,
         gross,
-        discount: inv.discount_amount,
-        advanceApplied: inv.advance_applied,
+        discount: isInactive ? 0 : inv.discount_amount,
+        advanceApplied: isInactive ? 0 : inv.advance_applied,
         scholarshipLabel: inv.scholarship_label,
-        debit: inv.total_amount,
+        debit: isInactive ? 0 : inv.total_amount,
         credit: 0,
         invoiceRef: inv,
       });
@@ -1580,6 +1618,7 @@ export function FeesClient({
       const isAdv = pay.payment_type === 'Advance';
       const allocList = Array.isArray(pay.allocations) ? pay.allocations : [];
       const isMulti = !isAdv && allocList.length > 1;
+      const isInactivePay = (pay.record_status || 'Active') !== 'Active';
       raw.push({
         id: `pay-${pay.id}`,
         sortDate: pay.payment_date + 'T23:59:59',
@@ -1588,14 +1627,14 @@ export function FeesClient({
         particulars: isAdv
           ? `Advance Payment (${pay.payment_method})${pay.remarks ? ` — ${pay.remarks}` : ''}`
           : isMulti
-            ? `Consolidated payment (${allocList.length} invoices) — ${pay.payment_method}`
-            : `Payment (${pay.payment_method})${pay.invoice_number ? ` against ${pay.invoice_number}` : ''}`,
+            ? `Consolidated payment (${allocList.length} categories/months) — ${pay.payment_method}`
+            : `Payment (${pay.payment_method})${pay.invoice_number ? ` — ${pay.invoice_number}` : ''}`,
         gross: 0,
         discount: 0,
-        advanceApplied: Number(pay.advance_used || 0),
+        advanceApplied: isInactivePay ? 0 : Number(pay.advance_used || 0),
         scholarshipLabel: null,
         debit: 0,
-        credit: pay.amount_paid,
+        credit: isInactivePay ? 0 : pay.amount_paid,
         paymentRef: pay,
       });
     }
@@ -1758,14 +1797,14 @@ export function FeesClient({
   }
 
   const ledgerTotals = useMemo(() => {
-    const dr = studentInvoices.reduce((s, i) => s + i.total_amount, 0);
-    const disc = studentInvoices.reduce((s, i) => s + i.discount_amount, 0);
-    const cr = studentPayments.reduce((s, p) => s + p.amount_paid, 0);
-    const unpaidDues = studentInvoices.reduce((s, i) => s + i.balance_amount, 0);
+    const dr = activeStudentInvoices.reduce((s, i) => s + i.total_amount, 0);
+    const disc = activeStudentInvoices.reduce((s, i) => s + i.discount_amount, 0);
+    const cr = activeStudentPayments.reduce((s, p) => s + p.amount_paid, 0);
+    const unpaidDues = activeStudentInvoices.reduce((s, i) => s + i.balance_amount, 0);
     return { dr, disc, cr, balance: dr - cr, unpaidDues };
-  }, [studentInvoices, studentPayments]);
+  }, [activeStudentInvoices, activeStudentPayments]);
 
-  const oldestUnpaidInvoice = studentInvoices.find((i) => i.balance_amount > 0) || null;
+  const oldestUnpaidInvoice = activeStudentInvoices.find((i) => i.balance_amount > 0) || null;
 
   return (
     <div className="space-y-4">
@@ -2058,9 +2097,9 @@ export function FeesClient({
                       0,
                       ledgerTotals.dr -
                         ledgerTotals.unpaidDues -
-                        studentInvoices.reduce((s, i) => s + i.advance_applied, 0)
+                        activeStudentInvoices.reduce((s, i) => s + i.advance_applied, 0)
                     )}
-                    advanceApplied={studentInvoices.reduce((s, i) => s + i.advance_applied, 0)}
+                    advanceApplied={activeStudentInvoices.reduce((s, i) => s + i.advance_applied, 0)}
                     balanceDue={ledgerTotals.unpaidDues}
                     advanceCreditHeld={activeStudentAdvance.available}
                   />
@@ -2352,10 +2391,9 @@ export function FeesClient({
                               payAllocs.length > 0;
                             const isExpanded =
                               hasExpandableAllocs && expandedPaymentId === entry.paymentRef!.id;
-                            const isUnpaidDraft =
-                              Boolean(entry.invoiceRef) &&
-                              entry.invoiceRef!.paid_amount <= 0 &&
-                              entry.invoiceRef!.advance_applied <= 0;
+                            const isInactiveEntry = entry.paymentRef
+                              ? (entry.paymentRef.record_status || 'Active') !== 'Active'
+                              : entry.invoiceRef?.record_status === 'Voided';
 
                             return (
                               <Fragment key={entry.id}>
@@ -2367,7 +2405,7 @@ export function FeesClient({
                                       );
                                     }
                                   }}
-                                  className={`${hasExpandableAllocs ? 'cursor-pointer ' : ''}hover:bg-[var(--surface-hover)]`}
+                                  className={`${hasExpandableAllocs ? 'cursor-pointer ' : ''}${isInactiveEntry ? 'opacity-60 ' : ''}hover:bg-[var(--surface-hover)]`}
                                 >
                                   {ledgerTable.isVisible('date') && (
                                     <td className={`${pad} whitespace-nowrap font-medium text-[var(--text-secondary)]`}>
@@ -2416,7 +2454,26 @@ export function FeesClient({
                                             {entry.paymentRef.receipt_number}
                                           </span>
                                         )}
+                                        {entry.paymentRef && (entry.paymentRef.record_status || 'Active') !== 'Active' && (
+                                          <Badge variant="danger">{entry.paymentRef.record_status}</Badge>
+                                        )}
+                                        {entry.paymentRef?.reconciled_from_payment_id && (
+                                          <Badge variant="info">Reconciled Replacement</Badge>
+                                        )}
+                                        {entry.invoiceRef && entry.invoiceRef.record_status === 'Voided' && (
+                                          <Badge variant="danger">Voided</Badge>
+                                        )}
                                       </div>
+                                      {entry.invoiceRef?.reconciliation_reason && (
+                                        <div className="text-[10px] text-[var(--text-secondary)]">
+                                          Audit Note: {entry.invoiceRef.reconciliation_reason}
+                                        </div>
+                                      )}
+                                      {entry.paymentRef?.reconciliation_reason && (
+                                        <div className="text-[10px] text-[var(--text-secondary)]">
+                                          Audit Note: {entry.paymentRef.reconciliation_reason}
+                                        </div>
+                                      )}
                                       {entry.scholarshipLabel && (
                                         <div className="text-[10px] font-semibold text-amber-600 dark:text-amber-400">
                                           Scholarship: {entry.scholarshipLabel}
@@ -2464,20 +2521,22 @@ export function FeesClient({
                                   {ledgerTable.isVisible('actions') && (
                                     <td className={`${pad} text-right`} onClick={(e) => e.stopPropagation()}>
                                       <div className="flex items-center justify-end gap-1">
-                                        {entry.invoiceRef && entry.invoiceRef.balance_amount > 0 && (
-                                          <Button
-                                            variant="ghost"
-                                            size="icon"
-                                            className="h-7 w-7"
-                                            title="Record Payment for this Bill"
-                                            onClick={() => {
-                                              setConsolidatedPreselectIds([entry.invoiceRef!.id]);
-                                              setConsolidatedPayOpen(true);
-                                            }}
-                                          >
-                                            <Wallet className="h-3.5 w-3.5 text-[#2459C5] dark:text-[#4F8CFF]" />
-                                          </Button>
-                                        )}
+                                        {entry.invoiceRef &&
+                                          entry.invoiceRef.balance_amount > 0 &&
+                                          entry.invoiceRef.record_status !== 'Voided' && (
+                                            <Button
+                                              variant="ghost"
+                                              size="icon"
+                                              className="h-7 w-7"
+                                              title="Record Payment for this Bill"
+                                              onClick={() => {
+                                                setConsolidatedPreselectIds([entry.invoiceRef!.id]);
+                                                setConsolidatedPayOpen(true);
+                                              }}
+                                            >
+                                              <Wallet className="h-3.5 w-3.5 text-[#2459C5] dark:text-[#4F8CFF]" />
+                                            </Button>
+                                          )}
                                         {entry.paymentRef && (
                                           <Button
                                             variant="ghost"
@@ -2492,18 +2551,42 @@ export function FeesClient({
                                             <Printer className="h-3.5 w-3.5 text-[#123778] dark:text-[#4F8CFF]" />
                                           </Button>
                                         )}
-                                        {canDeleteBilling && isUnpaidDraft && entry.invoiceRef && (
-                                          <Button
-                                            variant="ghost"
-                                            size="icon"
-                                            className="h-7 w-7"
-                                            disabled={saving}
-                                            title="Delete Unpaid Invoice"
-                                            onClick={() => handleDeleteUnpaidInvoice(entry.invoiceRef!)}
-                                          >
-                                            <Trash2 className="h-3.5 w-3.5 text-rose-500" />
-                                          </Button>
-                                        )}
+                                        {canReconcile &&
+                                          entry.paymentRef &&
+                                          (entry.paymentRef.record_status || 'Active') === 'Active' && (
+                                            <Button
+                                              variant="ghost"
+                                              size="icon"
+                                              className="h-7 w-7"
+                                              title="Reconcile / Correct Entry"
+                                              onClick={() =>
+                                                setReconcileTarget({
+                                                  kind: 'payment',
+                                                  payment: entry.paymentRef!,
+                                                })
+                                              }
+                                            >
+                                              <Scale className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
+                                            </Button>
+                                          )}
+                                        {canReconcile &&
+                                          entry.invoiceRef &&
+                                          entry.invoiceRef.record_status !== 'Voided' && (
+                                            <Button
+                                              variant="ghost"
+                                              size="icon"
+                                              className="h-7 w-7"
+                                              title="Reconcile / Correct Entry"
+                                              onClick={() =>
+                                                setReconcileTarget({
+                                                  kind: 'invoice',
+                                                  invoice: entry.invoiceRef!,
+                                                })
+                                              }
+                                            >
+                                              <Scale className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
+                                            </Button>
+                                          )}
                                       </div>
                                     </td>
                                   )}
@@ -3989,7 +4072,7 @@ export function FeesClient({
           open={consolidatedPayOpen}
           onOpenChange={setConsolidatedPayOpen}
           student={activeLedgerStudent}
-          outstandingInvoices={studentInvoices.filter((i) => i.balance_amount > 0)}
+          outstandingInvoices={activeStudentInvoices.filter((i) => i.balance_amount > 0)}
           initialSelectedInvoiceIds={consolidatedPreselectIds}
           availableAdvance={activeStudentAdvance.available}
           currency={currency}
@@ -4005,6 +4088,21 @@ export function FeesClient({
             } else if (settledViaAdvanceOnly) {
               toast.success('Selected invoice(s) settled using student advance balance.');
             }
+          }}
+        />
+      )}
+
+      {/* Financial Reconciliation Modal (lazy-loaded on open) */}
+      {reconcileTarget && (
+        <ReconciliationModal
+          open={Boolean(reconcileTarget)}
+          onOpenChange={(o) => !o && setReconcileTarget(null)}
+          target={reconcileTarget}
+          studentInvoices={studentInvoices}
+          currency={currency}
+          onSuccess={async () => {
+            await reloadInvoicesAndPayments();
+            router.refresh();
           }}
         />
       )}
@@ -4035,6 +4133,7 @@ export function FeesClient({
                           class_name: stuMeta.class_name,
                           roll_number: stuMeta.roll_number,
                           student_code: stuMeta.student_code,
+                          address: stuMeta.address,
                           guardian_name: stuMeta.guardian_name,
                         }
                       : undefined

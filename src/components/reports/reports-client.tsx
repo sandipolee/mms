@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
+import { useRouter } from 'next/navigation';
 import {
   ArrowUpDown,
   ArrowUp,
@@ -19,11 +20,15 @@ import {
   Printer,
   Receipt,
   RotateCcw,
+  Scale,
   Search,
+  Trash2,
   UserCheck,
   Wallet,
   CreditCard,
 } from 'lucide-react';
+import { toast } from 'sonner';
+import { createClient } from '@/lib/supabase/client';
 import { adToBs, getBSMonthName, getTodayBS } from '@/lib/nepali-date';
 import { formatNPR } from '@/lib/utils';
 import { exportReportToExcel, type ExcelColumnSpec } from '@/lib/excel-reports';
@@ -49,6 +54,11 @@ const PrintableReceipt = dynamic(
   () => import('@/components/fees/printable-receipt').then((m) => m.PrintableReceipt),
   { ssr: false }
 );
+const ReconciliationModal = dynamic(
+  () => import('@/components/fees/reconciliation-modal').then((m) => m.ReconciliationModal),
+  { ssr: false }
+);
+import type { ReconciliationTarget } from '@/components/fees/reconciliation-modal';
 import {
   TableColumnToggle,
   useTableCustomization,
@@ -57,9 +67,12 @@ import {
 import type {
   AcademicSession,
   DiscountType,
+  FinancialReconciliation,
   InvoiceLineItem,
+  InvoiceRecordStatus,
   SchoolClass,
   SchoolSettings,
+  UserRole,
 } from '@/types/database';
 
 export type ReportSection =
@@ -79,6 +92,7 @@ export interface ReportStudent {
   id: string;
   student_code: string;
   full_name: string;
+  address?: string;
   admission_date_ad: string;
   status: string;
   scholarship_name: string | null;
@@ -121,6 +135,10 @@ export interface ReportInvoice {
   paid_amount: number;
   balance_amount: number;
   status: string;
+  record_status?: InvoiceRecordStatus;
+  reconciliation_reason?: string | null;
+  reconciled_at?: string | null;
+  reconciled_by?: string | null;
   remarks: string | null;
 }
 
@@ -346,10 +364,12 @@ export function ReportsClient({
   schoolName,
   schoolLogoUrl,
   settings,
+  userRole = 'Staff',
   initialSection = 'financial_reports',
   students,
   invoices,
   payments,
+  reconciliations = [],
 }: {
   classes: SchoolClass[];
   sessions: AcademicSession[];
@@ -357,11 +377,16 @@ export function ReportsClient({
   schoolName: string;
   schoolLogoUrl?: string | null;
   settings: SchoolSettings | null;
+  userRole?: UserRole;
   initialSection?: ReportSection;
   students: ReportStudent[];
   invoices: ReportInvoice[];
   payments: ReportPayment[];
+  reconciliations?: FinancialReconciliation[];
 }) {
+  const router = useRouter();
+  const canReconcile = ['Administrator', 'Principal'].includes(userRole);
+  const canPermanentDelete = userRole === 'Administrator';
   const [section, setSection] = useState<ReportSection>(initialSection);
   const [financialSubView, setFinancialSubView] = useState<FinancialSubView>('collection');
 
@@ -388,6 +413,61 @@ export function ReportsClient({
   const [historyInvoice, setHistoryInvoice] = useState<ReportInvoice | null>(null);
   const [relatedInvoicesPayment, setRelatedInvoicesPayment] = useState<ReportPayment | null>(null);
   const [receiptPayment, setReceiptPayment] = useState<ReportPayment | null>(null);
+  const [reconcileTarget, setReconcileTarget] = useState<ReconciliationTarget | null>(null);
+  const [auditOpen, setAuditOpen] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<
+    | { kind: 'invoice'; invoice: ReportInvoice }
+    | { kind: 'payment'; payment: ReportPayment }
+    | null
+  >(null);
+  const [deletingRecord, setDeletingRecord] = useState(false);
+
+  async function handlePermanentDelete() {
+    if (!deleteTarget || !canPermanentDelete) return;
+    setDeletingRecord(true);
+    try {
+      const supabase = createClient();
+      if (deleteTarget.kind === 'invoice') {
+        const { error } = await supabase.rpc('delete_invoice_permanently', {
+          p_invoice_id: deleteTarget.invoice.id,
+        });
+        if (error) {
+          throw new Error(error.message || 'Failed to permanently delete record');
+        }
+        toast.success(
+          `Invoice ${deleteTarget.invoice.invoice_number} permanently deleted from database.`
+        );
+      } else {
+        const { error } = await supabase.rpc('delete_payment_permanently', {
+          p_payment_id: deleteTarget.payment.id,
+        });
+        if (error) {
+          throw new Error(error.message || 'Failed to permanently delete record');
+        }
+        toast.success(
+          `Receipt ${deleteTarget.payment.receipt_number} permanently deleted from database.`
+        );
+      }
+      setDeleteTarget(null);
+      router.refresh();
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : typeof err === 'object' && err !== null && 'message' in err
+          ? String((err as { message: unknown }).message)
+          : 'Failed to permanently delete record';
+      if (msg.includes('Could not find the function') || msg.includes('PGRST202')) {
+        toast.error(
+          'Database delete RPCs are not applied yet. Run supabase/migrations/008_admin_permanent_delete_rpcs.sql in your Supabase SQL Editor first.'
+        );
+      } else {
+        toast.error(msg);
+      }
+    } finally {
+      setDeletingRecord(false);
+    }
+  }
 
   // Table column toggles
   const invoiceTable = useTableCustomization('rep-invoice-register', INVOICE_REGISTER_COLUMNS);
@@ -415,14 +495,14 @@ export function ReportsClient({
       map.set(s.id, { deposited: 0, applied: 0, available: 0 });
     }
     for (const p of payments) {
-      if (p.payment_type === 'Advance') {
+      if (p.payment_type === 'Advance' && (p.record_status || 'Active') === 'Active') {
         const cur = map.get(p.student_id) || { deposited: 0, applied: 0, available: 0 };
         cur.deposited += p.amount_paid;
         map.set(p.student_id, cur);
       }
     }
     for (const inv of invoices) {
-      if (inv.advance_applied > 0) {
+      if (inv.advance_applied > 0 && inv.record_status !== 'Voided') {
         const cur = map.get(inv.student_id) || { deposited: 0, applied: 0, available: 0 };
         cur.applied += inv.advance_applied;
         map.set(inv.student_id, cur);
@@ -504,12 +584,13 @@ export function ReportsClient({
   const filteredInvoices = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const list = invoices.filter((inv) => {
+      if (section !== 'invoice_register' && inv.record_status === 'Voided') return false;
       if (sessionFilter !== 'all' && inv.academic_session_id !== sessionFilter) return false;
       if (classFilter !== 'all' && inv.class_id !== classFilter) return false;
       if (studentFilter !== 'all' && inv.student_id !== studentFilter) return false;
       if (monthFilter !== 'all' && String(inv.billing_month_bs) !== monthFilter) return false;
-      if (section === 'outstanding_dues' && inv.balance_amount <= 0) return false;
-      if (section === 'scholarship_reports' && inv.discount_amount <= 0) return false;
+      if (section === 'outstanding_dues' && (inv.balance_amount <= 0 || inv.record_status === 'Voided')) return false;
+      if (section === 'scholarship_reports' && (inv.discount_amount <= 0 || inv.record_status === 'Voided')) return false;
       if (statusFilter !== 'all' && inv.status !== statusFilter) return false;
       const invDate = inv.created_at.slice(0, 10);
       if (dateFrom && invDate < dateFrom) return false;
@@ -562,6 +643,8 @@ export function ReportsClient({
   const filteredPayments = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const list = payments.filter((p) => {
+      const isActivePay = (p.record_status || 'Active') === 'Active';
+      if ((section === 'financial_reports' || section === 'advance_reports') && !isActivePay) return false;
       const st = studentById.get(p.student_id);
       if (sessionFilter !== 'all' && st?.session_id !== sessionFilter) return false;
       if (classFilter !== 'all' && st?.class_id !== classFilter) return false;
@@ -610,10 +693,11 @@ export function ReportsClient({
     sortDir,
   ]);
 
-  // Financial Reports: Monthly BS Collection Chart (strictly from fee_payments.amount_paid)
+  // Financial Reports: Monthly BS Collection Chart (strictly active fee_payments.amount_paid)
   const monthlyCollectionChart = useMemo(() => {
     const map = new Map<string, { month: string; sortKey: number; amount: number; count: number }>();
     for (const p of filteredPayments) {
+      if ((p.record_status || 'Active') !== 'Active') continue;
       const bs = adToBs(p.payment_date);
       const label = `${getBSMonthName(bs.month).slice(0, 3)} ${bs.year}`;
       const cur = map.get(label) || { month: label, sortKey: bs.year * 100 + bs.month, amount: 0, count: 0 };
@@ -624,10 +708,11 @@ export function ReportsClient({
     return Array.from(map.values()).sort((a, b) => a.sortKey - b.sortKey);
   }, [filteredPayments]);
 
-  // Financial Reports: Payment method summary
+  // Financial Reports: Payment method summary (active only)
   const methodBreakdown = useMemo(() => {
     const map = new Map<string, { method: string; total: number; count: number }>();
     for (const p of filteredPayments) {
+      if ((p.record_status || 'Active') !== 'Active') continue;
       const cur = map.get(p.payment_method) || { method: p.payment_method, total: 0, count: 0 };
       cur.total += p.amount_paid;
       cur.count += 1;
@@ -636,7 +721,7 @@ export function ReportsClient({
     return Array.from(map.values()).sort((a, b) => b.total - a.total);
   }, [filteredPayments]);
 
-  // Financial Reports: Class-wise summary
+  // Financial Reports: Class-wise summary (active only)
   const classFinancialSummary = useMemo(() => {
     return classes
       .filter((c) => classFilter === 'all' || c.id === classFilter)
@@ -646,9 +731,11 @@ export function ReportsClient({
         );
         const clsStudentIds = new Set(clsStudents.map((s) => s.id));
         const clsInvoices = filteredInvoices.filter(
-          (i) => i.class_id === c.id || clsStudentIds.has(i.student_id)
+          (i) => i.record_status !== 'Voided' && (i.class_id === c.id || clsStudentIds.has(i.student_id))
         );
-        const clsPayments = filteredPayments.filter((p) => clsStudentIds.has(p.student_id));
+        const clsPayments = filteredPayments.filter(
+          (p) => (p.record_status || 'Active') === 'Active' && clsStudentIds.has(p.student_id)
+        );
         const billed = clsInvoices.reduce((sum, i) => sum + i.total_amount, 0);
         const discounts = clsInvoices.reduce((sum, i) => sum + i.discount_amount, 0);
         const collected = clsPayments.reduce((sum, p) => sum + p.amount_paid, 0);
@@ -710,7 +797,7 @@ export function ReportsClient({
       })
       .map((s) => {
         const stInv = invoices.filter((i) => {
-          if (i.student_id !== s.id) return false;
+          if (i.student_id !== s.id || i.record_status === 'Voided') return false;
           if (monthFilter !== 'all' && String(i.billing_month_bs) !== monthFilter) return false;
           const d = i.created_at.slice(0, 10);
           if (dateFrom && d < dateFrom) return false;
@@ -718,7 +805,7 @@ export function ReportsClient({
           return true;
         });
         const stPay = payments.filter((p) => {
-          if (p.student_id !== s.id) return false;
+          if (p.student_id !== s.id || (p.record_status || 'Active') !== 'Active') return false;
           if (dateFrom && p.payment_date < dateFrom) return false;
           if (dateTo && p.payment_date > dateTo) return false;
           return true;
@@ -796,24 +883,33 @@ export function ReportsClient({
   const pagedStudents = paginate(filteredStudents);
   const pagedStudentHistory = paginate(studentHistoryRows);
 
-  // Totals (across ALL filtered rows, not just the active page)
+  // Totals (across ALL active filtered rows, never double-counting or summing voided/reversed entries)
+  const filteredActiveInvoices = useMemo(
+    () => filteredInvoices.filter((i) => i.record_status !== 'Voided'),
+    [filteredInvoices]
+  );
+  const filteredActivePayments = useMemo(
+    () => filteredPayments.filter((p) => (p.record_status || 'Active') === 'Active'),
+    [filteredPayments]
+  );
+
   const invoiceTotals = useMemo(
     () => ({
-      total: filteredInvoices.reduce((s, i) => s + i.total_amount, 0),
-      paid: filteredInvoices.reduce((s, i) => s + i.paid_amount, 0),
-      advance: filteredInvoices.reduce((s, i) => s + i.advance_applied, 0),
-      discount: filteredInvoices.reduce((s, i) => s + i.discount_amount, 0),
-      balance: filteredInvoices.reduce((s, i) => s + i.balance_amount, 0),
+      total: filteredActiveInvoices.reduce((s, i) => s + i.total_amount, 0),
+      paid: filteredActiveInvoices.reduce((s, i) => s + i.paid_amount, 0),
+      advance: filteredActiveInvoices.reduce((s, i) => s + i.advance_applied, 0),
+      discount: filteredActiveInvoices.reduce((s, i) => s + i.discount_amount, 0),
+      balance: filteredActiveInvoices.reduce((s, i) => s + i.balance_amount, 0),
     }),
-    [filteredInvoices]
+    [filteredActiveInvoices]
   );
 
   const paymentTotals = useMemo(
     () => ({
-      amountPaid: filteredPayments.reduce((s, p) => s + p.amount_paid, 0),
-      advanceUsed: filteredPayments.reduce((s, p) => s + p.advance_used, 0),
+      amountPaid: filteredActivePayments.reduce((s, p) => s + p.amount_paid, 0),
+      advanceUsed: filteredActivePayments.reduce((s, p) => s + p.advance_used, 0),
     }),
-    [filteredPayments]
+    [filteredActivePayments]
   );
 
   const historyTotals = useMemo(
@@ -981,6 +1077,17 @@ export function ReportsClient({
           Reports
         </h1>
         <div className="flex flex-wrap items-center gap-2">
+          {reconciliations.length > 0 && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setAuditOpen(true)}
+            >
+              <Scale className="h-4 w-4 text-amber-600" />
+              Reconciliation Audit ({reconciliations.length})
+            </Button>
+          )}
           <Button
             type="button"
             variant="outline"
@@ -1608,11 +1715,18 @@ export function ReportsClient({
                       </td>
                     </tr>
                   ) : (
-                    pagedInvoices.map((inv) => (
-                      <tr key={inv.id} className="hover:bg-[var(--surface-hover)]">
+                    pagedInvoices.map((inv) => {
+                      const isVoided = inv.record_status === 'Voided';
+                      return (
+                      <tr key={inv.id} className={`${isVoided ? 'opacity-60 ' : ''}hover:bg-[var(--surface-hover)]`}>
                         {invoiceTable.isVisible('invoice_number') && (
                           <td className={`${invoiceTable.cellPadClass} font-mono text-xs font-semibold text-[#123778] dark:text-[#93C5FD]`}>
-                            {inv.invoice_number}
+                            <div>{inv.invoice_number}</div>
+                            {inv.reconciled_at && (
+                              <span className="text-[10px] font-sans font-semibold text-amber-600">
+                                {isVoided ? 'Voided' : 'Corrected'}
+                              </span>
+                            )}
                           </td>
                         )}
                         {invoiceTable.isVisible('student') && (
@@ -1661,17 +1775,21 @@ export function ReportsClient({
                         )}
                         {invoiceTable.isVisible('status') && (
                           <td className={invoiceTable.cellPadClass}>
-                            <Badge
-                              variant={
-                                inv.status === 'Paid'
-                                  ? 'success'
-                                  : inv.status === 'Partial'
-                                    ? 'warning'
-                                    : 'danger'
-                              }
-                            >
-                              {inv.status}
-                            </Badge>
+                            {isVoided ? (
+                              <Badge variant="danger">Voided</Badge>
+                            ) : (
+                              <Badge
+                                variant={
+                                  inv.status === 'Paid'
+                                    ? 'success'
+                                    : inv.status === 'Partial'
+                                      ? 'warning'
+                                      : 'danger'
+                                }
+                              >
+                                {inv.status}
+                              </Badge>
+                            )}
                           </td>
                         )}
                         {invoiceTable.isVisible('actions') && (
@@ -1695,11 +1813,35 @@ export function ReportsClient({
                               >
                                 <History className="h-3.5 w-3.5" /> Payments
                               </Button>
+                              {canReconcile && !isVoided && (
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={() => setReconcileTarget({ kind: 'invoice', invoice: inv })}
+                                  title="Reconcile / Correct Entry"
+                                >
+                                  <Scale className="h-3.5 w-3.5 text-amber-600" /> Reconcile
+                                </Button>
+                              )}
+                              {canPermanentDelete && (
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={() => setDeleteTarget({ kind: 'invoice', invoice: inv })}
+                                  title="Permanently Delete Invoice"
+                                  className="text-red-600 hover:bg-red-50 hover:text-red-700 dark:text-red-400 dark:hover:bg-red-950/40"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" /> Delete
+                                </Button>
+                              )}
                             </div>
                           </td>
                         )}
                       </tr>
-                    ))
+                    );
+                    })
                   )}
                 </tbody>
                 {filteredInvoices.length > 0 && (
@@ -1822,11 +1964,18 @@ export function ReportsClient({
                     pagedPayments.map((p) => {
                       const st = studentById.get(p.student_id);
                       const invCount = p.allocations.length;
+                      const isInactivePay = (p.record_status || 'Active') !== 'Active';
                       return (
-                        <tr key={p.id} className="hover:bg-[var(--surface-hover)]">
+                        <tr key={p.id} className={`${isInactivePay ? 'opacity-60 ' : ''}hover:bg-[var(--surface-hover)]`}>
                           {receiptTable.isVisible('receipt_number') && (
                             <td className={`${receiptTable.cellPadClass} font-mono text-xs font-semibold text-[#123778] dark:text-[#93C5FD]`}>
-                              {p.receipt_number}
+                              <div>{p.receipt_number}</div>
+                              {isInactivePay && (
+                                <Badge variant="danger">{p.record_status}</Badge>
+                              )}
+                              {p.reconciled_from_payment_id && (
+                                <Badge variant="info">Reconciled</Badge>
+                              )}
                             </td>
                           )}
                           {receiptTable.isVisible('student') && (
@@ -1902,6 +2051,29 @@ export function ReportsClient({
                                     onClick={() => setRelatedInvoicesPayment(p)}
                                   >
                                     <Eye className="h-3.5 w-3.5" /> Invoices
+                                  </Button>
+                                )}
+                                {canReconcile && !isInactivePay && (
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="sm"
+                                    onClick={() => setReconcileTarget({ kind: 'payment', payment: p })}
+                                    title="Reconcile / Correct Entry"
+                                  >
+                                    <Scale className="h-3.5 w-3.5 text-amber-600" /> Reconcile
+                                  </Button>
+                                )}
+                                {canPermanentDelete && (
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="sm"
+                                    onClick={() => setDeleteTarget({ kind: 'payment', payment: p })}
+                                    title="Permanently Delete Receipt"
+                                    className="text-red-600 hover:bg-red-50 hover:text-red-700 dark:text-red-400 dark:hover:bg-red-950/40"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" /> Delete
                                   </Button>
                                 )}
                               </div>
@@ -2030,8 +2202,9 @@ export function ReportsClient({
                   ) : (
                     pagedPayments.map((p) => {
                       const st = studentById.get(p.student_id);
+                      const isInactivePay = (p.record_status || 'Active') !== 'Active';
                       return (
-                        <tr key={p.id} className="hover:bg-[var(--surface-hover)]">
+                        <tr key={p.id} className={`${isInactivePay ? 'opacity-60 ' : ''}hover:bg-[var(--surface-hover)]`}>
                           {paymentTable.isVisible('payment_id') && (
                             <td className={`${paymentTable.cellPadClass} font-mono text-[11px] text-[var(--text-muted)]`}>
                               {p.id.slice(0, 8)}
@@ -2039,7 +2212,8 @@ export function ReportsClient({
                           )}
                           {paymentTable.isVisible('receipt_number') && (
                             <td className={`${paymentTable.cellPadClass} font-mono text-xs font-semibold`}>
-                              {p.receipt_number}
+                              <div>{p.receipt_number}</div>
+                              {isInactivePay && <Badge variant="danger">{p.record_status}</Badge>}
                             </td>
                           )}
                           {paymentTable.isVisible('student') && (
@@ -2077,14 +2251,39 @@ export function ReportsClient({
                           )}
                           {paymentTable.isVisible('actions') && (
                             <td className={`${paymentTable.cellPadClass} no-print text-right`}>
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => setReceiptPayment(p)}
-                              >
-                                <Printer className="h-3.5 w-3.5" /> Receipt
-                              </Button>
+                              <div className="inline-flex items-center gap-1">
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={() => setReceiptPayment(p)}
+                                >
+                                  <Printer className="h-3.5 w-3.5" /> Receipt
+                                </Button>
+                                {canReconcile && !isInactivePay && (
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="sm"
+                                    onClick={() => setReconcileTarget({ kind: 'payment', payment: p })}
+                                    title="Reconcile / Correct Entry"
+                                  >
+                                    <Scale className="h-3.5 w-3.5 text-amber-600" /> Reconcile
+                                  </Button>
+                                )}
+                                {canPermanentDelete && (
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="sm"
+                                    onClick={() => setDeleteTarget({ kind: 'payment', payment: p })}
+                                    title="Permanently Delete Receipt"
+                                    className="text-red-600 hover:bg-red-50 hover:text-red-700 dark:text-red-400 dark:hover:bg-red-950/40"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" /> Delete
+                                  </Button>
+                                )}
+                              </div>
                             </td>
                           )}
                         </tr>
@@ -3166,6 +3365,7 @@ export function ReportsClient({
                 class_name: st?.class_name || '',
                 roll_number: st?.roll_number ?? null,
                 student_code: receiptPayment.student_code,
+                address: st?.address,
                 guardian_name: st?.guardian_name,
               }}
               academicYearName={st?.session_name || currentSession?.name || '2083 BS'}
@@ -3175,6 +3375,153 @@ export function ReportsClient({
             />
           );
         })()}
+      </Dialog>
+
+      {/* FINANCIAL RECONCILIATION MODAL */}
+      {reconcileTarget && (
+        <ReconciliationModal
+          open={Boolean(reconcileTarget)}
+          onOpenChange={(open) => {
+            if (!open) setReconcileTarget(null);
+          }}
+          target={reconcileTarget}
+          studentInvoices={invoices.filter(
+            (i) =>
+              i.student_id ===
+              (reconcileTarget.kind === 'payment'
+                ? reconcileTarget.payment.student_id
+                : reconcileTarget.invoice.student_id)
+          )}
+          currency={currency}
+          onSuccess={() => {
+            router.refresh();
+          }}
+        />
+      )}
+
+      {/* RECONCILIATION AUDIT LOG DIALOG */}
+      <Dialog
+        open={auditOpen}
+        onOpenChange={setAuditOpen}
+        title="Financial Reconciliation Audit Trail"
+        maxWidthClass="max-w-4xl"
+      >
+        <div className="max-h-[70vh] overflow-auto rounded-lg border border-[var(--border)]">
+          <table className="w-full text-left text-xs">
+            <thead>
+              <tr className="border-b border-[var(--border)] bg-[var(--surface-muted)] font-semibold uppercase text-[var(--text-secondary)]">
+                <th className="px-3 py-2">When</th>
+                <th className="px-3 py-2">Type</th>
+                <th className="px-3 py-2">Original</th>
+                <th className="px-3 py-2">Corrected</th>
+                <th className="px-3 py-2">Reason</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[var(--border)]">
+              {reconciliations.map((rec) => (
+                <tr key={rec.id}>
+                  <td className="px-3 py-2 whitespace-nowrap text-[var(--text-secondary)]">
+                    {rec.created_at.slice(0, 10)}
+                  </td>
+                  <td className="px-3 py-2 font-semibold">{rec.correction_type}</td>
+                  <td className="px-3 py-2 font-mono text-[11px]">
+                    {String(
+                      rec.original_snapshot.receipt_number ||
+                        rec.original_snapshot.invoice_number ||
+                        rec.original_entity_id.slice(0, 8)
+                    )}{' '}
+                    ({String(rec.original_snapshot.amount_paid ?? rec.original_snapshot.total_amount ?? '')})
+                  </td>
+                  <td className="px-3 py-2 font-mono text-[11px] text-[#2459C5]">
+                    {String(
+                      rec.corrected_snapshot.receipt_number ||
+                        rec.corrected_snapshot.record_status ||
+                        rec.corrected_snapshot.total_amount ||
+                        'Updated'
+                    )}
+                  </td>
+                  <td className="px-3 py-2">{rec.reason}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Dialog>
+
+      {/* PERMANENT DELETE CONFIRMATION DIALOG (SUPER ADMIN ONLY) */}
+      <Dialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(open) => {
+          if (!deletingRecord && !open) setDeleteTarget(null);
+        }}
+        title={
+          deleteTarget?.kind === 'invoice'
+            ? 'Permanently Delete Invoice'
+            : 'Permanently Delete Receipt / Payment'
+        }
+        description="This action permanently deletes the record from the Supabase database and cannot be undone."
+      >
+        {deleteTarget && (
+          <div className="space-y-4">
+            <div className="rounded-lg border border-red-200 bg-red-50 p-3.5 text-xs text-red-900 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-200">
+              {deleteTarget.kind === 'invoice' ? (
+                <div className="space-y-1">
+                  <p className="font-semibold">
+                    Invoice: {deleteTarget.invoice.invoice_number}
+                  </p>
+                  <p>Student: {deleteTarget.invoice.student_name}</p>
+                  <p>
+                    Total Amount:{' '}
+                    {formatNPR(deleteTarget.invoice.total_amount, currency)} (Status:{' '}
+                    {deleteTarget.invoice.status}
+                    {deleteTarget.invoice.record_status === 'Voided' ? ' / Voided' : ''})
+                  </p>
+                  <p className="pt-1 text-[11px]">
+                    If active receipts are attached to this invoice, delete those receipts in
+                    Receipt Register first.
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-1">
+                  <p className="font-semibold">
+                    Receipt: {deleteTarget.payment.receipt_number}
+                  </p>
+                  <p>Student: {deleteTarget.payment.student_name}</p>
+                  <p>
+                    Amount Paid:{' '}
+                    {formatNPR(deleteTarget.payment.amount_paid, currency)} (
+                    {deleteTarget.payment.payment_type} —{' '}
+                    {deleteTarget.payment.record_status || 'Active'})
+                  </p>
+                  <p className="pt-1 text-[11px]">
+                    Deleting an active receipt automatically restores the paid/due balances on
+                    any linked invoices.
+                  </p>
+                </div>
+              )}
+            </div>
+
+            <div className="flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setDeleteTarget(null)}
+                disabled={deletingRecord}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                variant="danger"
+                onClick={handlePermanentDelete}
+                disabled={deletingRecord}
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                {deletingRecord ? 'Deleting...' : 'Delete Permanently'}
+              </Button>
+            </div>
+          </div>
+        )}
       </Dialog>
     </div>
   );

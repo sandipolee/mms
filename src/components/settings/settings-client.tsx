@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { toast } from 'sonner';
-import { Save, Shield, Info, Settings, ArrowRight, Sun, Moon, Monitor } from 'lucide-react';
+import { Save, Settings, ArrowRight, Sun, Moon, Monitor } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { schoolSettingsSchema } from '@/lib/validations';
 import { adToBs } from '@/lib/nepali-date';
@@ -12,26 +12,28 @@ import { Button } from '@/components/ui/button';
 import { Input, Select } from '@/components/ui/input';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { STAFF_ROLES, type AcademicSession, type SchoolSettings, type UserProfile, type UserRole } from '@/types/database';
-
-const ROLE_GUIDE: Record<UserRole, string> = {
-  Administrator: 'Full access to students, classes, billing/ledger, reports, settings, and staff roles.',
-  Principal: 'Full executive access across students, classes, billing/ledger, reports, settings, and staff.',
-  Accountant: 'Manage fee structures, generate bills, collect payments, record parent advances, and view ledgers & reports.',
-  Receptionist: 'Register/edit/import students, manage classes, generate bills, collect fees, and print receipts.',
-  Coordinator: 'Manage classes & sessions, view students, and view school reports.',
-  Teacher: 'View students, classes & sessions, and school reports.',
-  Staff: 'View student directory and school reports.',
-};
+import {
+  AdminManagementPanel,
+  type AdminAuditLogRow,
+} from '@/components/settings/admin-management-panel';
+import type { AcademicSession, SchoolSettings, UserProfile } from '@/types/database';
 
 export function SettingsClient({
+  currentUser,
   initialSettings,
   sessions,
   initialStaff,
+  serviceRoleConfigured,
+  initialLastSignInMap,
+  initialAdminAuditLogs,
 }: {
+  currentUser: UserProfile;
   initialSettings: SchoolSettings | null;
   sessions: AcademicSession[];
   initialStaff: UserProfile[];
+  serviceRoleConfigured: boolean;
+  initialLastSignInMap: Record<string, string | null>;
+  initialAdminAuditLogs: AdminAuditLogRow[];
 }) {
   const supabase = createClient();
   const { theme, setTheme } = useTheme();
@@ -52,7 +54,6 @@ export function SettingsClient({
     report_card_footer: initialSettings?.report_card_footer || '',
     principal_name: initialSettings?.principal_name || 'Principal',
   });
-  const [staff, setStaff] = useState<UserProfile[]>(initialStaff);
   const [saving, setSaving] = useState(false);
 
   async function saveSettings(e: React.FormEvent) {
@@ -88,16 +89,6 @@ export function SettingsClient({
     }
   }
 
-  async function updateStaffMember(userId: string, updates: Partial<Pick<UserProfile, 'role' | 'full_name' | 'phone' | 'is_active'>>) {
-    const { error } = await supabase.from('users').update(updates).eq('id', userId);
-    if (error) {
-      toast.error(error.message);
-      return;
-    }
-    setStaff((prev) => prev.map((u) => (u.id === userId ? { ...u, ...updates } : u)));
-    toast.success('Staff profile updated');
-  }
-
   return (
     <div className="space-y-5">
       {/* Header */}
@@ -117,7 +108,7 @@ export function SettingsClient({
             ['general', 'General'],
             ['fees', 'Fees'],
             ['academic', 'Academic'],
-            ['users', 'Users'],
+            ['users', 'Admin Management'],
           ] as const
         ).map(([key, label]) => (
           <button
@@ -301,107 +292,15 @@ export function SettingsClient({
         </form>
       )}
 
-      {/* TAB 4: USERS & STAFF */}
+      {/* TAB 4: ADMIN MANAGEMENT */}
       {activeTab === 'users' && (
-        <div className="space-y-5">
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <Shield className="h-4 w-4 text-[#2459C5] dark:text-[#4F8CFF]" />
-                Staff Directory &amp; Role Permissions
-              </CardTitle>
-              <CardDescription>
-                Assign roles across Administrator, Principal, Accountant, Receptionist, Coordinator, Teacher, and Staff
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead>
-                  <tr className="border-b border-[var(--border)] bg-[var(--surface-muted)] text-xs font-semibold uppercase text-[var(--text-secondary)]">
-                    <th className="px-3 py-2.5">Full Name</th>
-                    <th className="px-3 py-2.5">Email</th>
-                    <th className="px-3 py-2.5">Phone</th>
-                    <th className="px-3 py-2.5">Staff Role</th>
-                    <th className="px-3 py-2.5">Status</th>
-                    <th className="px-3 py-2.5 text-right">Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {staff.map((u) => (
-                    <tr key={u.id}>
-                      <td className="px-3 py-3">
-                        <Input
-                          value={u.full_name}
-                          onChange={(e) =>
-                            setStaff((prev) => prev.map((x) => (x.id === u.id ? { ...x, full_name: e.target.value } : x)))
-                          }
-                          onBlur={(e) => updateStaffMember(u.id, { full_name: e.target.value })}
-                          className="h-8 text-xs font-semibold"
-                        />
-                      </td>
-                      <td className="px-3 py-3 text-xs text-[var(--text-secondary)]">{u.email}</td>
-                      <td className="px-3 py-3">
-                        <Input
-                          value={u.phone || ''}
-                          placeholder="Phone"
-                          onChange={(e) =>
-                            setStaff((prev) => prev.map((x) => (x.id === u.id ? { ...x, phone: e.target.value } : x)))
-                          }
-                          onBlur={(e) => updateStaffMember(u.id, { phone: e.target.value || null })}
-                          className="h-8 w-32 text-xs"
-                        />
-                      </td>
-                      <td className="px-3 py-3">
-                        <Select
-                          value={u.role}
-                          onChange={(e) => updateStaffMember(u.id, { role: e.target.value as UserRole })}
-                          className="h-8 w-40 text-xs"
-                        >
-                          {STAFF_ROLES.map((role) => (
-                            <option key={role} value={role}>
-                              {role}
-                            </option>
-                          ))}
-                        </Select>
-                      </td>
-                      <td className="px-3 py-3">
-                        <Badge variant={u.is_active ? 'success' : 'secondary'}>
-                          {u.is_active ? 'Active' : 'Inactive'}
-                        </Badge>
-                      </td>
-                      <td className="px-3 py-3 text-right">
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() => updateStaffMember(u.id, { is_active: !u.is_active })}
-                        >
-                          {u.is_active ? 'Deactivate' : 'Activate'}
-                        </Button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-sm">
-                <Info className="h-4 w-4 text-[#2459C5] dark:text-[#4F8CFF]" />
-                Staff Role Capabilities Guide
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-              {STAFF_ROLES.map((role) => (
-                <div key={role} className="rounded-[10px] border border-[var(--border)] bg-[var(--surface-muted)] p-3 text-xs">
-                  <Badge className="mb-1">{role}</Badge>
-                  <p className="text-[var(--text-secondary)]">{ROLE_GUIDE[role]}</p>
-                </div>
-              ))}
-            </CardContent>
-          </Card>
-        </div>
+        <AdminManagementPanel
+          currentUser={currentUser}
+          initialStaff={initialStaff}
+          initialLastSignInMap={initialLastSignInMap}
+          initialAuditLogs={initialAdminAuditLogs}
+          serviceRoleConfigured={serviceRoleConfigured}
+        />
       )}
     </div>
   );

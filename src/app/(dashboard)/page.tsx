@@ -33,11 +33,11 @@ export default async function DashboardPage() {
       .order('start_date', { ascending: false }),
     supabase
       .from('fee_invoices')
-      .select('id, billing_month_bs, billing_year_bs, total_amount, balance_amount, discount_amount, created_at')
+      .select('id, billing_month_bs, billing_year_bs, total_amount, balance_amount, discount_amount, record_status, created_at')
       .order('created_at', { ascending: false }),
     supabase
       .from('fee_payments')
-      .select('id, student_id, payment_type, amount_paid, payment_date, payment_method, created_at, students(full_name)')
+      .select('id, student_id, payment_type, amount_paid, payment_date, payment_method, record_status, created_at, students(full_name)')
       .order('created_at', { ascending: false }),
   ]);
 
@@ -45,8 +45,8 @@ export default async function DashboardPage() {
   const studentList = students || [];
   const classList = classes || [];
   const sessionList = sessions || [];
-  const invoiceList = invoices || [];
-  const paymentList = payments || [];
+  const invoiceList = (invoices || []).filter((i) => i.record_status !== 'Voided');
+  const paymentList = (payments || []).filter((p) => (p.record_status || 'Active') === 'Active');
 
   const currentSession = sessionList.find((s) => s.is_current) || sessionList[0] || null;
   const activeStudents = studentList.filter((s) => s.status === 'Active').length;

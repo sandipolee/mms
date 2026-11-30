@@ -146,6 +146,18 @@ export interface InvoiceLineItem {
   remarks?: string | null;
 }
 
+export type FinancialRecordStatus = 'Active' | 'Reversed' | 'Corrected';
+export type InvoiceRecordStatus = 'Active' | 'Voided' | 'Corrected';
+
+export type ReconciliationCorrectionType =
+  | 'payment_amount'
+  | 'payment_date'
+  | 'payment_method'
+  | 'payment_allocation'
+  | 'duplicate_reversal'
+  | 'invoice_correction'
+  | 'invoice_void';
+
 export interface FeeInvoice {
   id: string;
   invoice_number: string;
@@ -170,6 +182,10 @@ export interface FeeInvoice {
   paid_amount: number;
   balance_amount: number;
   status: 'Unpaid' | 'Partial' | 'Paid' | 'Overdue';
+  record_status?: InvoiceRecordStatus;
+  reconciliation_reason?: string | null;
+  reconciled_at?: string | null;
+  reconciled_by?: string | null;
   remarks: string | null;
 }
 
@@ -186,6 +202,12 @@ export interface FeePayment {
   reference_number: string | null;
   remarks: string | null;
   idempotency_key?: string | null;
+  record_status?: FinancialRecordStatus;
+  reconciled_from_payment_id?: string | null;
+  reconciled_by_payment_id?: string | null;
+  reconciliation_reason?: string | null;
+  reconciled_at?: string | null;
+  reconciled_by?: string | null;
 }
 
 export interface FeePaymentAllocation {
@@ -195,4 +217,18 @@ export interface FeePaymentAllocation {
   allocated_amount: number;
   advance_allocated: number;
   created_at?: string;
+}
+
+export interface FinancialReconciliation {
+  id: string;
+  entity_type: 'payment' | 'invoice';
+  original_entity_id: string;
+  replacement_entity_id: string | null;
+  correction_type: ReconciliationCorrectionType;
+  reason: string;
+  original_snapshot: Record<string, unknown>;
+  corrected_snapshot: Record<string, unknown>;
+  idempotency_key?: string | null;
+  performed_by: string;
+  created_at: string;
 }

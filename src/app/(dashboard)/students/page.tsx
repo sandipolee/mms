@@ -23,7 +23,7 @@ export default async function StudentsPage({
           id, student_code, full_name, photo_url, dob_ad, gender, address, admission_date_ad, previous_school, status, scholarship_name, discount_type, discount_value, notes,
           enrollments(id, class_id, academic_session_id, roll_number, classes(name), academic_sessions(name)),
           student_parents(parent_id, parents(id, father_name, mother_name, guardian_name, contact_number, email, occupation, address)),
-          fee_invoices(id, invoice_title, billing_month_bs, billing_year_bs, total_amount, balance_amount, status, created_at)
+          fee_invoices(id, invoice_title, billing_month_bs, billing_year_bs, total_amount, balance_amount, status, record_status, created_at)
         `)
         .order('student_code', { ascending: true }),
       supabase
@@ -81,8 +81,10 @@ export default async function StudentsPage({
           total_amount: number;
           balance_amount: number;
           status: string;
+          record_status?: string;
           created_at: string;
         }>)
+          .filter((inv) => inv.record_status !== 'Voided')
           .slice()
           .sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''))
           .slice(0, 4)

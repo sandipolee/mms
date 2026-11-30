@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { createServerClient } from '@supabase/ssr';
 import { getCachedJwks } from '@/lib/supabase/jwks';
 
-const PUBLIC_PATHS = ['/login', '/auth/callback', '/school-logo.jpg'];
+const PUBLIC_PATHS = ['/login', '/auth/callback', '/reset-password', '/school-logo.jpg'];
 
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;

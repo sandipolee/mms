@@ -8,7 +8,10 @@ import type {
   DiscountType,
   FeeCategory,
   FeeStructure,
+  FinancialRecordStatus,
+  FinancialReconciliation,
   InvoiceLineItem,
+  InvoiceRecordStatus,
   SchoolClass,
 } from '@/types/database';
 
@@ -41,6 +44,7 @@ export default async function FeesPage({
     { data: invData },
     { data: payData },
     { data: allocData },
+    { data: recData },
   ] = await Promise.all([
     getAuthContext(),
     supabase
@@ -65,7 +69,7 @@ export default async function FeesPage({
     supabase
       .from('students')
       .select(`
-        id, student_code, full_name, status, scholarship_name, discount_type, discount_value,
+        id, student_code, full_name, address, status, scholarship_name, discount_type, discount_value,
         enrollments(class_id, roll_number, academic_session_id, status, classes(name)),
         student_parents(parents(guardian_name, contact_number))
       `)
@@ -74,18 +78,23 @@ export default async function FeesPage({
     supabase
       .from('fee_invoices')
       .select(
-        'id, invoice_number, invoice_title, student_id, class_id, academic_session_id, billing_month_bs, billing_year_bs, due_date, created_at, tuition_amount, admission_amount, exam_amount, other_amount, custom_charge_label, custom_charge_amount, line_items, advance_applied, discount_amount, scholarship_label, total_amount, paid_amount, balance_amount, status, remarks, students(student_code, full_name), classes(name)'
+        'id, invoice_number, invoice_title, student_id, class_id, academic_session_id, billing_month_bs, billing_year_bs, due_date, created_at, tuition_amount, admission_amount, exam_amount, other_amount, custom_charge_label, custom_charge_amount, line_items, advance_applied, discount_amount, scholarship_label, total_amount, paid_amount, balance_amount, status, record_status, reconciliation_reason, reconciled_at, reconciled_by, remarks, students(student_code, full_name), classes(name)'
       )
       .order('created_at', { ascending: false }),
     supabase
       .from('fee_payments')
       .select(
-        'id, receipt_number, invoice_id, payment_type, student_id, payment_date, created_at, amount_paid, advance_used, payment_method, reference_number, remarks, students(student_code, full_name)'
+        'id, receipt_number, invoice_id, payment_type, student_id, payment_date, created_at, amount_paid, advance_used, payment_method, reference_number, remarks, record_status, reconciled_from_payment_id, reconciled_by_payment_id, reconciliation_reason, reconciled_at, reconciled_by, students(student_code, full_name)'
       )
       .order('created_at', { ascending: false }),
     supabase
       .from('fee_payment_allocations')
       .select('id, payment_id, invoice_id, allocated_amount, advance_allocated'),
+    supabase
+      .from('financial_reconciliations')
+      .select('id, entity_type, original_entity_id, replacement_entity_id, correction_type, reason, original_snapshot, corrected_snapshot, performed_by, created_at')
+      .order('created_at', { ascending: false })
+      .limit(100),
   ]);
 
   assertAllowedRole(auth.user!.role, [
@@ -126,6 +135,7 @@ export default async function FeesPage({
       id: s.id,
       student_code: s.student_code,
       full_name: s.full_name,
+      address: s.address || '',
       class_id: enr?.class_id || null,
       class_name: enr?.classes?.name || 'Unassigned',
       roll_number: enr?.roll_number ?? null,
@@ -168,6 +178,10 @@ export default async function FeesPage({
       paid_amount: Number(i.paid_amount),
       balance_amount: Number(i.balance_amount),
       status: i.status,
+      record_status: ((i as { record_status?: string }).record_status || 'Active') as InvoiceRecordStatus,
+      reconciliation_reason: (i as { reconciliation_reason?: string | null }).reconciliation_reason || null,
+      reconciled_at: (i as { reconciled_at?: string | null }).reconciled_at || null,
+      reconciled_by: (i as { reconciled_by?: string | null }).reconciled_by || null,
       remarks: i.remarks || null,
     };
   });
@@ -185,6 +199,15 @@ export default async function FeesPage({
       advance_allocated: number;
       invoice_total?: number;
       invoice_balance_after?: number;
+      tuition_amount?: number;
+      admission_amount?: number;
+      exam_amount?: number;
+      other_amount?: number;
+      custom_charge_label?: string | null;
+      custom_charge_amount?: number;
+      discount_amount?: number;
+      scholarship_label?: string | null;
+      line_items?: InvoiceLineItem[];
     }>
   >();
 
@@ -201,6 +224,15 @@ export default async function FeesPage({
       advance_allocated: Number(a.advance_allocated || 0),
       invoice_total: inv?.total_amount,
       invoice_balance_after: inv?.balance_amount,
+      tuition_amount: inv?.tuition_amount,
+      admission_amount: inv?.admission_amount,
+      exam_amount: inv?.exam_amount,
+      other_amount: inv?.other_amount,
+      custom_charge_label: inv?.custom_charge_label,
+      custom_charge_amount: inv?.custom_charge_amount,
+      discount_amount: inv?.discount_amount,
+      scholarship_label: inv?.scholarship_label,
+      line_items: inv?.line_items,
     });
     allocsByPaymentId.set(a.payment_id, list);
   }
@@ -223,6 +255,15 @@ export default async function FeesPage({
               advance_allocated: 0,
               invoice_total: Number(inv?.total_amount || 0),
               invoice_balance_after: Number(inv?.balance_amount || 0),
+              tuition_amount: inv?.tuition_amount,
+              admission_amount: inv?.admission_amount,
+              exam_amount: inv?.exam_amount,
+              other_amount: inv?.other_amount,
+              custom_charge_label: inv?.custom_charge_label,
+              custom_charge_amount: inv?.custom_charge_amount,
+              discount_amount: inv?.discount_amount,
+              scholarship_label: inv?.scholarship_label,
+              line_items: inv?.line_items,
             },
           ]
         : []);
@@ -264,6 +305,12 @@ export default async function FeesPage({
       payment_method: p.payment_method,
       reference_number: p.reference_number,
       remarks: p.remarks,
+      record_status: ((p as { record_status?: string }).record_status || 'Active') as FinancialRecordStatus,
+      reconciled_from_payment_id: (p as { reconciled_from_payment_id?: string | null }).reconciled_from_payment_id || null,
+      reconciled_by_payment_id: (p as { reconciled_by_payment_id?: string | null }).reconciled_by_payment_id || null,
+      reconciliation_reason: (p as { reconciliation_reason?: string | null }).reconciliation_reason || null,
+      reconciled_at: (p as { reconciled_at?: string | null }).reconciled_at || null,
+      reconciled_by: (p as { reconciled_by?: string | null }).reconciled_by || null,
     };
   });
 
@@ -286,6 +333,7 @@ export default async function FeesPage({
       students={students}
       initialInvoices={initialInvoices}
       initialPayments={initialPayments}
+      initialReconciliations={(recData || []) as FinancialReconciliation[]}
       settings={auth.settings}
       userId={auth.user!.id}
       userRole={auth.user!.role}
