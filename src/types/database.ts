@@ -181,7 +181,18 @@ export interface FeePayment {
   student_id: string;
   payment_date: string;
   amount_paid: number;
+  advance_used?: number;
   payment_method: 'Cash' | 'QR / Digital' | 'Bank Transfer' | 'Cheque';
   reference_number: string | null;
   remarks: string | null;
+  idempotency_key?: string | null;
+}
+
+export interface FeePaymentAllocation {
+  id: string;
+  payment_id: string;
+  invoice_id: string;
+  allocated_amount: number;
+  advance_allocated: number;
+  created_at?: string;
 }

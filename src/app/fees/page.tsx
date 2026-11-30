@@ -1,3 +1,4 @@
+import { redirect } from 'next/navigation';
 import { requireRole } from '@/lib/auth';
 import { createClient } from '@/lib/supabase/server';
 import { AppShell } from '@/components/layout/app-shell';
@@ -27,6 +28,12 @@ export default async function FeesPage({
     'Receptionist',
   ]);
   const params = await searchParams;
+  if (params.tab === 'invoices') {
+    redirect('/reports?section=invoice_register');
+  }
+  if (params.tab === 'payments') {
+    redirect('/reports?section=receipt_register');
+  }
   const supabase = await createClient();
 
   const [
@@ -38,6 +45,7 @@ export default async function FeesPage({
     { data: studentsData },
     { data: invData },
     { data: payData },
+    { data: allocData },
     { data: settingsData },
   ] = await Promise.all([
     supabase.from('classes').select('*').order('sort_order'),
@@ -64,6 +72,9 @@ export default async function FeesPage({
         '*, students(student_code, full_name), fee_invoices(invoice_number, invoice_title, billing_month_bs, billing_year_bs, total_amount, discount_amount, scholarship_label, tuition_amount, admission_amount, exam_amount, other_amount, custom_charge_label, custom_charge_amount, line_items, advance_applied, balance_amount)'
       )
       .order('created_at', { ascending: false }),
+    supabase
+      .from('fee_payment_allocations')
+      .select('id, payment_id, invoice_id, allocated_amount, advance_allocated'),
     supabase.from('school_settings').select('*').limit(1).maybeSingle(),
   ]);
 
@@ -144,6 +155,39 @@ export default async function FeesPage({
     };
   });
 
+  const invoiceById = new Map(initialInvoices.map((inv) => [inv.id, inv]));
+  const allocsByPaymentId = new Map<
+    string,
+    Array<{
+      invoice_id: string;
+      invoice_number: string;
+      invoice_title?: string | null;
+      billing_month_bs?: number | null;
+      billing_year_bs?: number | null;
+      allocated_amount: number;
+      advance_allocated: number;
+      invoice_total?: number;
+      invoice_balance_after?: number;
+    }>
+  >();
+
+  for (const a of allocData || []) {
+    const inv = invoiceById.get(a.invoice_id);
+    const list = allocsByPaymentId.get(a.payment_id) || [];
+    list.push({
+      invoice_id: a.invoice_id,
+      invoice_number: inv?.invoice_number || '-',
+      invoice_title: inv?.invoice_title || null,
+      billing_month_bs: inv?.billing_month_bs || null,
+      billing_year_bs: inv?.billing_year_bs || null,
+      allocated_amount: Number(a.allocated_amount || 0),
+      advance_allocated: Number(a.advance_allocated || 0),
+      invoice_total: inv?.total_amount,
+      invoice_balance_after: inv?.balance_amount,
+    });
+    allocsByPaymentId.set(a.payment_id, list);
+  }
+
   const initialPayments = (payData || []).map((p) => {
     const st = p.students as unknown as { student_code: string; full_name: string } | null;
     const inv = p.fee_invoices as unknown as {
@@ -165,12 +209,35 @@ export default async function FeesPage({
       balance_amount?: number;
     } | null;
     const paymentType = (p.payment_type === 'Advance' ? 'Advance' : 'Invoice') as 'Invoice' | 'Advance';
+    const mappedAllocs = allocsByPaymentId.get(p.id) || (
+      paymentType === 'Invoice' && p.invoice_id
+        ? [
+            {
+              invoice_id: p.invoice_id,
+              invoice_number: inv?.invoice_number || '-',
+              invoice_title: inv?.invoice_title || null,
+              billing_month_bs: inv?.billing_month_bs || null,
+              billing_year_bs: inv?.billing_year_bs || null,
+              allocated_amount: Number(p.amount_paid),
+              advance_allocated: 0,
+              invoice_total: Number(inv?.total_amount || 0),
+              invoice_balance_after: Number(inv?.balance_amount || 0),
+            },
+          ]
+        : []
+    );
+
     return {
       id: p.id,
       receipt_number: p.receipt_number,
       invoice_id: p.invoice_id || null,
       payment_type: paymentType,
-      invoice_number: paymentType === 'Advance' ? 'ADVANCE' : inv?.invoice_number || '-',
+      invoice_number:
+        paymentType === 'Advance'
+          ? 'ADVANCE'
+          : mappedAllocs.length > 1
+            ? `${mappedAllocs.length} Invoices`
+            : inv?.invoice_number || '-',
       invoice_title: inv?.invoice_title || null,
       billing_month_bs: inv?.billing_month_bs || null,
       billing_year_bs: inv?.billing_year_bs || null,
@@ -182,10 +249,12 @@ export default async function FeesPage({
       custom_charge_amount: Number(inv?.custom_charge_amount || 0),
       line_items: Array.isArray(inv?.line_items) ? inv!.line_items : [],
       invoice_advance_applied: Number(inv?.advance_applied || 0),
+      advance_used: Number((p as { advance_used?: number }).advance_used || 0),
       discount_amount: Number(inv?.discount_amount || 0),
       scholarship_label: inv?.scholarship_label || null,
       invoice_total: Number(inv?.total_amount || 0),
       invoice_balance: Number(inv?.balance_amount || 0),
+      allocations: mappedAllocs,
       student_id: p.student_id,
       student_name: st?.full_name || '',
       student_code: st?.student_code || '',
@@ -198,7 +267,7 @@ export default async function FeesPage({
     };
   });
 
-  const validTabs = ['ledger', 'generate', 'invoices', 'payments', 'structures'] as const;
+  const validTabs = ['ledger', 'generate', 'structures'] as const;
   const resolvedTab =
     params.action === 'generate'
       ? 'generate'

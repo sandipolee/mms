@@ -146,7 +146,7 @@ export default async function DashboardPage() {
       type: 'invoice',
       title: `Bills generated for ${getBSMonthName(latestInv.billing_month_bs)} ${latestInv.billing_year_bs} BS`,
       subtitle: `${batchCount} invoice${batchCount === 1 ? '' : 's'} active`,
-      href: '/fees?tab=invoices',
+      href: '/reports?section=invoice_register',
     });
   }
 

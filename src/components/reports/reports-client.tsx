@@ -1,18 +1,27 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
 import {
-  Download,
-  Printer,
-  Users,
-  UserPlus,
-  Gift,
-  FileSpreadsheet,
-  Clock,
-  Receipt,
-  Search,
-  RotateCcw,
+  ArrowUpDown,
+  ArrowUp,
+  ArrowDown,
   BarChart3,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  Eye,
+  FileSpreadsheet,
+  Gift,
+  History,
+  Layers,
+  Printer,
+  Receipt,
+  RotateCcw,
+  Search,
+  UserCheck,
+  Wallet,
+  CreditCard,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -24,21 +33,163 @@ import {
   CartesianGrid,
 } from 'recharts';
 import { adToBs, getBSMonthName, getTodayBS } from '@/lib/nepali-date';
-import { exportToCsv, formatNPR } from '@/lib/utils';
+import { formatNPR } from '@/lib/utils';
+import { exportReportToExcel, type ExcelColumnSpec } from '@/lib/excel-reports';
 import { Button } from '@/components/ui/button';
 import { Select, Input } from '@/components/ui/input';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
+import { Dialog } from '@/components/ui/dialog';
 import { SchoolCrest } from '@/components/ui/school-crest';
+import {
+  PrintableReceipt,
+  type PrintableReceiptAllocation,
+  type PrintableReceiptPayment,
+} from '@/components/fees/printable-receipt';
 import {
   TableColumnToggle,
   useTableCustomization,
   type ColumnDef,
 } from '@/components/ui/table-column-toggle';
-import type { AcademicSession, DiscountType, SchoolClass } from '@/types/database';
+import type {
+  AcademicSession,
+  DiscountType,
+  InvoiceLineItem,
+  SchoolClass,
+  SchoolSettings,
+} from '@/types/database';
 
-const REP_STUDENT_COLUMNS: ColumnDef[] = [
-  { key: 'student_code', label: 'Student ID', defaultVisible: false },
+export type ReportSection =
+  | 'financial_reports'
+  | 'invoice_register'
+  | 'receipt_register'
+  | 'payment_register'
+  | 'outstanding_dues'
+  | 'scholarship_reports'
+  | 'advance_reports'
+  | 'student_history';
+
+type FinancialSubView = 'collection' | 'class_summary' | 'admissions';
+type SortDir = 'asc' | 'desc';
+
+export interface ReportStudent {
+  id: string;
+  student_code: string;
+  full_name: string;
+  admission_date_ad: string;
+  status: string;
+  scholarship_name: string | null;
+  discount_type: DiscountType;
+  discount_value: number;
+  class_id: string | null;
+  class_name: string;
+  roll_number: number | null;
+  session_id: string | null;
+  session_name: string;
+  guardian_name: string;
+  contact_number: string;
+}
+
+export interface ReportInvoice {
+  id: string;
+  invoice_number: string;
+  invoice_title: string | null;
+  student_id: string;
+  student_name: string;
+  student_code: string;
+  class_id: string | null;
+  class_name: string;
+  academic_session_id: string | null;
+  billing_year_bs: number;
+  billing_month_bs: number;
+  due_date: string | null;
+  created_at: string;
+  tuition_amount: number;
+  admission_amount: number;
+  exam_amount: number;
+  other_amount: number;
+  custom_charge_label: string | null;
+  custom_charge_amount: number;
+  line_items: InvoiceLineItem[];
+  advance_applied: number;
+  discount_amount: number;
+  scholarship_label: string | null;
+  total_amount: number;
+  paid_amount: number;
+  balance_amount: number;
+  status: string;
+  remarks: string | null;
+}
+
+export interface ReportPayment extends PrintableReceiptPayment {
+  invoice_id: string | null;
+  student_id: string;
+  created_at: string;
+  advance_used: number;
+  allocations: PrintableReceiptAllocation[];
+}
+
+const SECTION_TABS: { id: ReportSection; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
+  { id: 'financial_reports', label: 'Financial Reports', icon: BarChart3 },
+  { id: 'invoice_register', label: 'Invoice Register', icon: Layers },
+  { id: 'receipt_register', label: 'Receipt Register', icon: Receipt },
+  { id: 'payment_register', label: 'Payment Register', icon: CreditCard },
+  { id: 'outstanding_dues', label: 'Outstanding Dues', icon: Clock },
+  { id: 'scholarship_reports', label: 'Scholarship Reports', icon: Gift },
+  { id: 'advance_reports', label: 'Advance Reports', icon: Wallet },
+  { id: 'student_history', label: 'Student History', icon: UserCheck },
+];
+
+const INVOICE_REGISTER_COLUMNS: ColumnDef[] = [
+  { key: 'invoice_number', label: 'Invoice No.', defaultVisible: true },
+  { key: 'student', label: 'Student', defaultVisible: true },
+  { key: 'class', label: 'Class', defaultVisible: true },
+  { key: 'month', label: 'Billing Month', defaultVisible: true },
+  { key: 'invoice_date', label: 'Invoice Date (BS)', defaultVisible: true },
+  { key: 'total', label: 'Total Amount', defaultVisible: true },
+  { key: 'paid', label: 'Paid Amount', defaultVisible: true },
+  { key: 'outstanding', label: 'Outstanding', defaultVisible: true },
+  { key: 'status', label: 'Status', defaultVisible: true },
+  { key: 'actions', label: 'Actions', defaultVisible: true },
+];
+
+const RECEIPT_REGISTER_COLUMNS: ColumnDef[] = [
+  { key: 'receipt_number', label: 'Receipt No.', defaultVisible: true },
+  { key: 'student', label: 'Student', defaultVisible: true },
+  { key: 'class', label: 'Class', defaultVisible: true },
+  { key: 'payment_date', label: 'Payment Date (BS)', defaultVisible: true },
+  { key: 'method', label: 'Method', defaultVisible: true },
+  { key: 'amount', label: 'Amount Received', defaultVisible: true },
+  { key: 'related_invoices', label: 'Related Invoices', defaultVisible: true },
+  { key: 'actions', label: 'Actions', defaultVisible: true },
+];
+
+const PAYMENT_REGISTER_COLUMNS: ColumnDef[] = [
+  { key: 'payment_id', label: 'Payment ID', defaultVisible: false },
+  { key: 'receipt_number', label: 'Receipt No.', defaultVisible: true },
+  { key: 'student', label: 'Student', defaultVisible: true },
+  { key: 'class', label: 'Class', defaultVisible: true },
+  { key: 'payment_date', label: 'Payment Date (BS)', defaultVisible: true },
+  { key: 'method', label: 'Method', defaultVisible: true },
+  { key: 'reference', label: 'Reference No.', defaultVisible: true },
+  { key: 'amount', label: 'Amount Received', defaultVisible: true },
+  { key: 'advance_used', label: 'Advance Used', defaultVisible: true },
+  { key: 'actions', label: 'Actions', defaultVisible: true },
+];
+
+const OUTSTANDING_COLUMNS: ColumnDef[] = [
+  { key: 'invoice_number', label: 'Invoice No.', defaultVisible: true },
+  { key: 'student', label: 'Student', defaultVisible: true },
+  { key: 'class', label: 'Class', defaultVisible: true },
+  { key: 'month', label: 'Billing Month', defaultVisible: true },
+  { key: 'total', label: 'Net Total', defaultVisible: true },
+  { key: 'paid', label: 'Paid', defaultVisible: true },
+  { key: 'balance', label: 'Outstanding', defaultVisible: true },
+  { key: 'status', label: 'Status', defaultVisible: true },
+  { key: 'actions', label: 'Actions', defaultVisible: true },
+];
+
+const STUDENT_ROSTER_COLUMNS: ColumnDef[] = [
+  { key: 'student_code', label: 'Student ID', defaultVisible: true },
   { key: 'student', label: 'Student Name', defaultVisible: true },
   { key: 'class', label: 'Class', defaultVisible: true },
   { key: 'admission', label: 'Admission (BS)', defaultVisible: true },
@@ -46,32 +197,143 @@ const REP_STUDENT_COLUMNS: ColumnDef[] = [
   { key: 'status', label: 'Status', defaultVisible: true },
 ];
 
-const REP_OUTSTANDING_COLUMNS: ColumnDef[] = [
-  { key: 'invoice_number', label: 'Invoice ID', defaultVisible: false },
+const STUDENT_HISTORY_COLUMNS: ColumnDef[] = [
   { key: 'student', label: 'Student', defaultVisible: true },
   { key: 'class', label: 'Class', defaultVisible: true },
-  { key: 'month', label: 'BS Month', defaultVisible: true },
-  { key: 'discount', label: 'Discount', defaultVisible: true },
-  { key: 'total', label: 'Net Total', defaultVisible: true },
-  { key: 'paid', label: 'Paid', defaultVisible: true },
-  { key: 'balance', label: 'Balance', defaultVisible: true },
+  { key: 'billed', label: 'Total Billed', defaultVisible: true },
+  { key: 'discounts', label: 'Scholarships', defaultVisible: true },
+  { key: 'paid', label: 'Total Paid', defaultVisible: true },
+  { key: 'advance', label: 'Advance Credit', defaultVisible: true },
+  { key: 'outstanding', label: 'Outstanding', defaultVisible: true },
+  { key: 'status', label: 'Status', defaultVisible: true },
+  { key: 'actions', label: 'Actions', defaultVisible: true },
 ];
 
-const REP_PAYMENT_COLUMNS: ColumnDef[] = [
-  { key: 'receipt_number', label: 'Receipt ID', defaultVisible: false },
-  { key: 'student', label: 'Student', defaultVisible: true },
-  { key: 'date', label: 'Date (BS)', defaultVisible: true },
-  { key: 'method', label: 'Method', defaultVisible: true },
-  { key: 'amount', label: 'Amount Collected', defaultVisible: true },
-];
+function SortableHeader({
+  label,
+  sortKey,
+  activeKey,
+  sortDir,
+  onToggle,
+  align = 'left',
+  className = '',
+}: {
+  label: string;
+  sortKey: string;
+  activeKey: string;
+  sortDir: SortDir;
+  onToggle: (key: string) => void;
+  align?: 'left' | 'right';
+  className?: string;
+}) {
+  const isActive = activeKey === sortKey;
+  return (
+    <th className={`${className} ${align === 'right' ? 'text-right' : 'text-left'}`}>
+      <button
+        type="button"
+        onClick={() => onToggle(sortKey)}
+        className={`inline-flex items-center gap-1 font-semibold uppercase tracking-wide hover:text-[var(--text-primary)] ${
+          align === 'right' ? 'flex-row-reverse' : ''
+        }`}
+      >
+        <span>{label}</span>
+        {isActive ? (
+          sortDir === 'asc' ? (
+            <ArrowUp className="h-3 w-3 text-[#2459C5]" />
+          ) : (
+            <ArrowDown className="h-3 w-3 text-[#2459C5]" />
+          )
+        ) : (
+          <ArrowUpDown className="h-3 w-3 opacity-45" />
+        )}
+      </button>
+    </th>
+  );
+}
 
-type ReportType =
-  | 'monthly_collection'
-  | 'outstanding_fees'
-  | 'scholarships'
-  | 'payment_history'
-  | 'students_by_class'
-  | 'admissions';
+function PaginationFooter({
+  totalItems,
+  page,
+  pageSize,
+  onPageChange,
+  onPageSizeChange,
+}: {
+  totalItems: number;
+  page: number;
+  pageSize: number;
+  onPageChange: (nextPage: number) => void;
+  onPageSizeChange: (nextSize: number) => void;
+}) {
+  const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const start = totalItems === 0 ? 0 : (safePage - 1) * pageSize + 1;
+  const end = Math.min(totalItems, safePage * pageSize);
+
+  return (
+    <div className="no-print flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border)] px-4 py-3 text-xs text-[var(--text-secondary)]">
+      <div className="flex items-center gap-3">
+        <span>
+          Showing <strong className="tabular-nums text-[var(--text-primary)]">{start}</strong>–
+          <strong className="tabular-nums text-[var(--text-primary)]">{end}</strong> of{' '}
+          <strong className="tabular-nums text-[var(--text-primary)]">{totalItems}</strong>
+        </span>
+        <Select
+          aria-label="Rows per page"
+          value={pageSize}
+          onChange={(e) => {
+            onPageSizeChange(Number(e.target.value));
+            onPageChange(1);
+          }}
+          className="h-8 w-24 text-xs"
+        >
+          <option value={25}>25 / pg</option>
+          <option value={50}>50 / pg</option>
+          <option value={100}>100 / pg</option>
+        </Select>
+      </div>
+      <div className="flex items-center gap-1.5">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={safePage <= 1}
+          onClick={() => onPageChange(safePage - 1)}
+        >
+          <ChevronLeft className="h-3.5 w-3.5" /> Prev
+        </Button>
+        <span className="px-2 tabular-nums">
+          Page {safePage} / {totalPages}
+        </span>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={safePage >= totalPages}
+          onClick={() => onPageChange(safePage + 1)}
+        >
+          Next <ChevronRight className="h-3.5 w-3.5" />
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function getInvoiceItemsSummary(inv: ReportInvoice): { label: string; amount: number }[] {
+  if (inv.line_items && inv.line_items.length > 0) {
+    return inv.line_items
+      .filter((item) => Number(item.amount) > 0)
+      .map((item) => ({ label: item.name, amount: Number(item.amount) }));
+  }
+  const rows: { label: string; amount: number }[] = [];
+  if (inv.tuition_amount > 0) rows.push({ label: 'Monthly Fee', amount: inv.tuition_amount });
+  if (inv.admission_amount > 0) rows.push({ label: 'Admission Fee', amount: inv.admission_amount });
+  if (inv.exam_amount > 0) rows.push({ label: 'Examination Fee', amount: inv.exam_amount });
+  if (inv.other_amount > 0) rows.push({ label: 'Other Charges', amount: inv.other_amount });
+  if (inv.custom_charge_amount > 0) {
+    rows.push({ label: inv.custom_charge_label || 'Custom Charge', amount: inv.custom_charge_amount });
+  }
+  return rows;
+}
 
 export function ReportsClient({
   classes,
@@ -79,6 +341,8 @@ export function ReportsClient({
   currency,
   schoolName,
   schoolLogoUrl,
+  settings,
+  initialSection = 'financial_reports',
   students,
   invoices,
   payments,
@@ -88,709 +352,2838 @@ export function ReportsClient({
   currency: string;
   schoolName: string;
   schoolLogoUrl?: string | null;
-  students: {
-    id: string;
-    student_code: string;
-    full_name: string;
-    admission_date_ad: string;
-    status: string;
-    scholarship_name: string | null;
-    discount_type: DiscountType;
-    discount_value: number;
-    class_id: string | null;
-    class_name: string;
-    session_id: string | null;
-    session_name: string;
-  }[];
-  invoices: {
-    id: string;
-    invoice_number: string;
-    student_id: string;
-    student_name: string;
-    class_id: string;
-    class_name: string;
-    billing_year_bs: number;
-    billing_month_bs: number;
-    discount_amount: number;
-    scholarship_label: string | null;
-    total_amount: number;
-    paid_amount: number;
-    balance_amount: number;
-    status: string;
-  }[];
-  payments: {
-    id: string;
-    receipt_number: string;
-    student_id: string;
-    student_name: string;
-    payment_date: string;
-    amount_paid: number;
-    payment_method: string;
-    payment_type?: 'Invoice' | 'Advance';
-  }[];
+  settings: SchoolSettings | null;
+  initialSection?: ReportSection;
+  students: ReportStudent[];
+  invoices: ReportInvoice[];
+  payments: ReportPayment[];
 }) {
-  const todayBs = getTodayBS();
-  const [categoryTab, setCategoryTab] = useState<'fee' | 'student'>('fee');
-  const [reportType, setReportType] = useState<ReportType>('monthly_collection');
-  const [search, setSearch] = useState('');
-  const [classFilter, setClassFilter] = useState('ALL');
-  const [sessionFilter, setSessionFilter] = useState('ALL');
-  const [studentFilter, setStudentFilter] = useState('ALL');
-  const [fromDate, setFromDate] = useState('');
-  const [toDate, setToDate] = useState('');
+  const [section, setSection] = useState<ReportSection>(initialSection);
+  const [financialSubView, setFinancialSubView] = useState<FinancialSubView>('collection');
 
-  const repStudentTable = useTableCustomization('mms_cols_rep_students', REP_STUDENT_COLUMNS);
-  const repOutstandingTable = useTableCustomization('mms_cols_rep_outstanding', REP_OUTSTANDING_COLUMNS);
-  const repPaymentTable = useTableCustomization('mms_cols_rep_payments', REP_PAYMENT_COLUMNS);
+  // Shared filter states
+  const [searchQuery, setSearchQuery] = useState('');
+  const [sessionFilter, setSessionFilter] = useState('all');
+  const [classFilter, setClassFilter] = useState('all');
+  const [studentFilter, setStudentFilter] = useState('all');
+  const [monthFilter, setMonthFilter] = useState('all');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [methodFilter, setMethodFilter] = useState('all');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
 
-  const studentClassMap = useMemo(() => {
-    const m = new Map<string, string | null>();
-    for (const s of students) m.set(s.id, s.class_id);
-    return m;
-  }, [students]);
+  // Sorting & pagination
+  const [sortKey, setSortKey] = useState('date');
+  const [sortDir, setSortDir] = useState<SortDir>('desc');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(25);
+  const [exporting, setExporting] = useState(false);
 
-  const filteredStudents = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return students.filter((s) => {
-      if (classFilter !== 'ALL' && s.class_id !== classFilter) return false;
-      if (sessionFilter !== 'ALL' && s.session_id !== sessionFilter) return false;
-      if (studentFilter !== 'ALL' && s.id !== studentFilter) return false;
-      if (reportType === 'scholarships' && (s.discount_type === 'None' || s.discount_value <= 0)) return false;
-      if (fromDate && s.admission_date_ad < fromDate) return false;
-      if (toDate && s.admission_date_ad > toDate) return false;
-      if (q && !s.full_name.toLowerCase().includes(q) && !s.student_code.toLowerCase().includes(q)) return false;
-      return true;
-    });
-  }, [students, classFilter, sessionFilter, studentFilter, fromDate, toDate, reportType, search]);
+  // Action modals
+  const [detailInvoice, setDetailInvoice] = useState<ReportInvoice | null>(null);
+  const [historyInvoice, setHistoryInvoice] = useState<ReportInvoice | null>(null);
+  const [relatedInvoicesPayment, setRelatedInvoicesPayment] = useState<ReportPayment | null>(null);
+  const [receiptPayment, setReceiptPayment] = useState<ReportPayment | null>(null);
 
-  const filteredInvoices = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return invoices.filter((i) => {
-      if (classFilter !== 'ALL' && i.class_id !== classFilter) return false;
-      if (studentFilter !== 'ALL' && i.student_id !== studentFilter) return false;
-      if (reportType === 'outstanding_fees' && i.balance_amount <= 0) return false;
-      if (q && !i.student_name.toLowerCase().includes(q) && !i.invoice_number.toLowerCase().includes(q)) return false;
-      return true;
-    });
-  }, [invoices, classFilter, studentFilter, reportType, search]);
+  // Table column toggles
+  const invoiceTable = useTableCustomization('rep-invoice-register', INVOICE_REGISTER_COLUMNS);
+  const receiptTable = useTableCustomization('rep-receipt-register', RECEIPT_REGISTER_COLUMNS);
+  const paymentTable = useTableCustomization('rep-payment-register', PAYMENT_REGISTER_COLUMNS);
+  const outstandingTable = useTableCustomization('rep-outstanding-dues', OUTSTANDING_COLUMNS);
+  const studentRosterTable = useTableCustomization('rep-student-roster', STUDENT_ROSTER_COLUMNS);
+  const studentHistoryTable = useTableCustomization('rep-student-history', STUDENT_HISTORY_COLUMNS);
 
-  const filteredPayments = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return payments.filter((p) => {
-      if (classFilter !== 'ALL' && studentClassMap.get(p.student_id) !== classFilter) return false;
-      if (studentFilter !== 'ALL' && p.student_id !== studentFilter) return false;
-      if (fromDate && p.payment_date < fromDate) return false;
-      if (toDate && p.payment_date > toDate) return false;
-      if (q && !p.student_name.toLowerCase().includes(q) && !p.receipt_number.toLowerCase().includes(q)) return false;
-      return true;
-    });
-  }, [payments, classFilter, studentClassMap, studentFilter, fromDate, toDate, search]);
+  useEffect(() => {
+    setSection(initialSection);
+    setPage(1);
+  }, [initialSection]);
 
-  // 2x3 Report Tile Grid matching the bottom-right Reports mockup
-  const selectorCards: {
-    id: ReportType;
-    category: 'fee' | 'student';
-    title: string;
-    metric: string;
-    icon: React.ComponentType<{ className?: string }>;
-  }[] = useMemo(() => {
-    const schCount = students.filter((s) => s.discount_type !== 'None' && s.discount_value > 0).length;
-    const totalCol = payments.reduce((s, p) => s + p.amount_paid, 0);
-    const totalDue = invoices.reduce((s, i) => s + i.balance_amount, 0);
-    return [
-      {
-        id: 'monthly_collection',
-        category: 'fee',
-        title: 'Fee Collection Report',
-        metric: formatNPR(totalCol, currency),
-        icon: FileSpreadsheet,
-      },
-      {
-        id: 'outstanding_fees',
-        category: 'fee',
-        title: 'Outstanding Report',
-        metric: formatNPR(totalDue, currency),
-        icon: Clock,
-      },
-      {
-        id: 'scholarships',
-        category: 'fee',
-        title: 'Scholarship Report',
-        metric: `${schCount} students`,
-        icon: Gift,
-      },
-      {
-        id: 'payment_history',
-        category: 'fee',
-        title: 'Receipt & Advance Report',
-        metric: `${payments.length} receipts`,
-        icon: Receipt,
-      },
-      {
-        id: 'students_by_class',
-        category: 'student',
-        title: 'Class-wise Report',
-        metric: `${students.length} students`,
-        icon: Users,
-      },
-      {
-        id: 'admissions',
-        category: 'student',
-        title: 'Admissions Report',
-        metric: `${students.filter((s) => s.status === 'Active').length} active`,
-        icon: UserPlus,
-      },
-    ];
-  }, [students, payments, invoices, currency]);
+  const studentById = useMemo(() => new Map(students.map((s) => [s.id, s])), [students]);
 
-  const isStudentReport =
-    reportType === 'students_by_class' || reportType === 'admissions' || reportType === 'scholarships';
-  const isOutstanding = reportType === 'outstanding_fees';
+  const currentSession = useMemo(
+    () => sessions.find((s) => s.is_current) || sessions[0] || null,
+    [sessions]
+  );
 
-  const kpis = useMemo(() => {
-    if (isStudentReport) {
-      const activeCount = filteredStudents.filter((s) => s.status === 'Active').length;
-      const schCount = filteredStudents.filter(
-        (s) => s.discount_type !== 'None' && s.discount_value > 0
-      ).length;
-      return [
-        { label: 'Matched Students', value: String(filteredStudents.length), tone: 'text-[var(--text-primary)]' },
-        { label: 'Active Status', value: String(activeCount), tone: 'text-emerald-600 dark:text-[#4ADE80]' },
-        { label: 'With Scholarship', value: String(schCount), tone: 'text-amber-600 dark:text-[#FBBF24]' },
-        { label: 'Classes Covered', value: String(new Set(filteredStudents.map((s) => s.class_name)).size), tone: 'text-[#2459C5] dark:text-[#60A5FA]' },
-      ];
+  const studentAdvanceMap = useMemo(() => {
+    const map = new Map<string, { deposited: number; applied: number; available: number }>();
+    for (const s of students) {
+      map.set(s.id, { deposited: 0, applied: 0, available: 0 });
     }
-    if (isOutstanding) {
-      const totalDisc = filteredInvoices.reduce((s, i) => s + i.discount_amount, 0);
-      const totalPaid = filteredInvoices.reduce((s, i) => s + i.paid_amount, 0);
-      const totalBal = filteredInvoices.reduce((s, i) => s + i.balance_amount, 0);
-      return [
-        { label: 'Due Invoices', value: String(filteredInvoices.length), tone: 'text-[var(--text-primary)]' },
-        { label: 'Discounts Applied', value: formatNPR(totalDisc, currency), tone: 'text-amber-600 dark:text-[#FBBF24]' },
-        { label: 'Partial Paid', value: formatNPR(totalPaid, currency), tone: 'text-emerald-600 dark:text-[#4ADE80]' },
-        { label: 'Total Balance Due', value: formatNPR(totalBal, currency), tone: 'text-red-600 dark:text-[#F87171]' },
-      ];
+    for (const p of payments) {
+      if (p.payment_type === 'Advance') {
+        const cur = map.get(p.student_id) || { deposited: 0, applied: 0, available: 0 };
+        cur.deposited += p.amount_paid;
+        map.set(p.student_id, cur);
+      }
     }
-    const totalAmt = filteredPayments.reduce((s, p) => s + p.amount_paid, 0);
-    const cashAmt = filteredPayments
-      .filter((p) => p.payment_method === 'Cash')
-      .reduce((s, p) => s + p.amount_paid, 0);
-    const digitalAmt = totalAmt - cashAmt;
-    return [
-      { label: 'Total Receipts', value: String(filteredPayments.length), tone: 'text-[var(--text-primary)]' },
-      { label: 'Total Collected', value: formatNPR(totalAmt, currency), tone: 'text-emerald-600 dark:text-[#4ADE80]' },
-      { label: 'Cash Payments', value: formatNPR(cashAmt, currency), tone: 'text-[#2459C5] dark:text-[#60A5FA]' },
-      { label: 'Digital / Bank / Cheque', value: formatNPR(digitalAmt, currency), tone: 'text-teal-600 dark:text-teal-300' },
-    ];
-  }, [isStudentReport, isOutstanding, filteredStudents, filteredInvoices, filteredPayments, currency]);
+    for (const inv of invoices) {
+      if (inv.advance_applied > 0) {
+        const cur = map.get(inv.student_id) || { deposited: 0, applied: 0, available: 0 };
+        cur.applied += inv.advance_applied;
+        map.set(inv.student_id, cur);
+      }
+    }
+    for (const [sid, val] of map.entries()) {
+      val.available = Math.max(0, val.deposited - val.applied);
+      map.set(sid, val);
+    }
+    return map;
+  }, [students, payments, invoices]);
 
-  const chartData = useMemo(() => {
-    if (isStudentReport) {
-      return classes.map((c) => ({
-        label: c.short_code,
-        value: filteredStudents.filter((s) => s.class_id === c.id).length,
-      }));
+  function switchSection(next: ReportSection) {
+    setSection(next);
+    setPage(1);
+    if (next === 'invoice_register' || next === 'outstanding_dues') {
+      setSortKey('date');
+      setSortDir('desc');
+    } else if (next === 'receipt_register' || next === 'payment_register') {
+      setSortKey('payment_date');
+      setSortDir('desc');
+    } else if (next === 'student_history') {
+      setSortKey('outstanding');
+      setSortDir('desc');
     }
-    if (isOutstanding) {
-      return classes.map((c) => ({
-        label: c.short_code,
-        value: filteredInvoices
-          .filter((i) => i.class_id === c.id)
-          .reduce((s, i) => s + i.balance_amount, 0),
-      }));
-    }
-    const methods = ['Cash', 'QR / Digital', 'Bank Transfer', 'Cheque'];
-    return methods.map((m) => ({
-      label: m,
-      value: filteredPayments
-        .filter((p) => p.payment_method === m)
-        .reduce((s, p) => s + p.amount_paid, 0),
-    }));
-  }, [isStudentReport, isOutstanding, classes, filteredStudents, filteredInvoices, filteredPayments]);
+  }
 
   function resetFilters() {
-    setSearch('');
-    setClassFilter('ALL');
-    setSessionFilter('ALL');
-    setStudentFilter('ALL');
-    setFromDate('');
-    setToDate('');
+    setSearchQuery('');
+    setSessionFilter('all');
+    setClassFilter('all');
+    setStudentFilter('all');
+    setMonthFilter('all');
+    setStatusFilter('all');
+    setMethodFilter('all');
+    setDateFrom('');
+    setDateTo('');
+    setPage(1);
   }
 
-  function handleExport() {
-    if (isStudentReport) {
-      exportToCsv(
-        `${reportType}.csv`,
-        ['Student ID', 'Name', 'Class', 'Session', 'Admission (BS)', 'Scholarship', 'Discount Type', 'Discount Value', 'Status'],
-        filteredStudents.map((s) => [
-          s.student_code,
-          s.full_name,
-          s.class_name,
-          s.session_name,
-          adToBs(s.admission_date_ad).readable,
-          s.scholarship_name || '',
-          s.discount_type,
-          s.discount_value,
-          s.status,
-        ])
-      );
-    } else if (isOutstanding) {
-      exportToCsv(
-        'outstanding-fees.csv',
-        ['Invoice', 'Student', 'Class', 'BS Month', 'Discount', 'Net Total', 'Paid', 'Balance'],
-        filteredInvoices.map((i) => [
-          i.invoice_number,
-          i.student_name,
-          i.class_name,
-          `${getBSMonthName(i.billing_month_bs)} ${i.billing_year_bs}`,
-          i.discount_amount,
-          i.total_amount,
-          i.paid_amount,
-          i.balance_amount,
-        ])
-      );
+  function toggleSort(key: string) {
+    setPage(1);
+    if (sortKey === key) {
+      setSortDir((prev) => (prev === 'asc' ? 'desc' : 'asc'));
     } else {
-      exportToCsv(
-        `${reportType}.csv`,
-        ['Receipt', 'Student', 'Date (BS)', 'Method', 'Type', 'Amount'],
-        filteredPayments.map((p) => [
-          p.receipt_number,
-          p.student_name,
-          adToBs(p.payment_date).readable,
-          p.payment_method,
-          p.payment_type || 'Invoice',
-          p.amount_paid,
-        ])
-      );
+      setSortKey(key);
+      setSortDir(key === 'student' || key === 'invoice_number' || key === 'receipt_number' ? 'asc' : 'desc');
     }
   }
 
-  const activeCard = selectorCards.find((c) => c.id === reportType)!;
-  const activeTable = isStudentReport ? repStudentTable : isOutstanding ? repOutstandingTable : repPaymentTable;
-  const outstandingLeadingCount = ['invoice_number', 'student', 'class', 'month'].filter((k) =>
-    repOutstandingTable.isVisible(k)
-  ).length;
-  const paymentLeadingCount = ['receipt_number', 'student', 'date', 'method'].filter((k) =>
-    repPaymentTable.isVisible(k)
-  ).length;
+  const hasActiveFilters =
+    searchQuery.trim() !== '' ||
+    sessionFilter !== 'all' ||
+    classFilter !== 'all' ||
+    studentFilter !== 'all' ||
+    monthFilter !== 'all' ||
+    statusFilter !== 'all' ||
+    methodFilter !== 'all' ||
+    dateFrom !== '' ||
+    dateTo !== '';
+
+  // Filtered students
+  const filteredStudents = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return students.filter((s) => {
+      if (sessionFilter !== 'all' && s.session_id !== sessionFilter) return false;
+      if (classFilter !== 'all' && s.class_id !== classFilter) return false;
+      if (studentFilter !== 'all' && s.id !== studentFilter) return false;
+      if (section === 'scholarship_reports' && s.discount_type === 'None') return false;
+      if (q) {
+        const hay = `${s.student_code} ${s.full_name} ${s.class_name} ${s.guardian_name} ${s.scholarship_name || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [students, sessionFilter, classFilter, studentFilter, section, searchQuery]);
+
+  // Filtered invoices
+  const filteredInvoices = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const list = invoices.filter((inv) => {
+      if (sessionFilter !== 'all' && inv.academic_session_id !== sessionFilter) return false;
+      if (classFilter !== 'all' && inv.class_id !== classFilter) return false;
+      if (studentFilter !== 'all' && inv.student_id !== studentFilter) return false;
+      if (monthFilter !== 'all' && String(inv.billing_month_bs) !== monthFilter) return false;
+      if (section === 'outstanding_dues' && inv.balance_amount <= 0) return false;
+      if (section === 'scholarship_reports' && inv.discount_amount <= 0) return false;
+      if (statusFilter !== 'all' && inv.status !== statusFilter) return false;
+      const invDate = inv.created_at.slice(0, 10);
+      if (dateFrom && invDate < dateFrom) return false;
+      if (dateTo && invDate > dateTo) return false;
+      if (q) {
+        const hay = `${inv.invoice_number} ${inv.invoice_title || ''} ${inv.student_name} ${inv.student_code} ${inv.class_name} ${inv.scholarship_label || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    return [...list].sort((a, b) => {
+      const mul = sortDir === 'asc' ? 1 : -1;
+      switch (sortKey) {
+        case 'invoice_number':
+          return a.invoice_number.localeCompare(b.invoice_number) * mul;
+        case 'student':
+          return a.student_name.localeCompare(b.student_name) * mul;
+        case 'class':
+          return a.class_name.localeCompare(b.class_name) * mul;
+        case 'total':
+          return (a.total_amount - b.total_amount) * mul;
+        case 'paid':
+          return (a.paid_amount - b.paid_amount) * mul;
+        case 'balance':
+          return (a.balance_amount - b.balance_amount) * mul;
+        case 'discount':
+          return (a.discount_amount - b.discount_amount) * mul;
+        case 'date':
+        default:
+          return a.created_at.localeCompare(b.created_at) * mul;
+      }
+    });
+  }, [
+    invoices,
+    sessionFilter,
+    classFilter,
+    studentFilter,
+    monthFilter,
+    section,
+    statusFilter,
+    dateFrom,
+    dateTo,
+    searchQuery,
+    sortKey,
+    sortDir,
+  ]);
+
+  // Filtered payments (STRICTLY 1 row per fee_payments record — zero double counting!)
+  const filteredPayments = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const list = payments.filter((p) => {
+      const st = studentById.get(p.student_id);
+      if (sessionFilter !== 'all' && st?.session_id !== sessionFilter) return false;
+      if (classFilter !== 'all' && st?.class_id !== classFilter) return false;
+      if (studentFilter !== 'all' && p.student_id !== studentFilter) return false;
+      if (methodFilter !== 'all' && p.payment_method !== methodFilter) return false;
+      if (section === 'advance_reports' && p.payment_type !== 'Advance') return false;
+      if (dateFrom && p.payment_date < dateFrom) return false;
+      if (dateTo && p.payment_date > dateTo) return false;
+      if (q) {
+        const allocNums = p.allocations.map((a) => a.invoice_number).join(' ');
+        const hay = `${p.receipt_number} ${p.id} ${p.student_name} ${p.student_code} ${p.payment_method} ${p.reference_number || ''} ${allocNums}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    return [...list].sort((a, b) => {
+      const mul = sortDir === 'asc' ? 1 : -1;
+      switch (sortKey) {
+        case 'receipt_number':
+          return a.receipt_number.localeCompare(b.receipt_number) * mul;
+        case 'student':
+          return a.student_name.localeCompare(b.student_name) * mul;
+        case 'amount':
+          return (a.amount_paid - b.amount_paid) * mul;
+        case 'payment_date':
+        default:
+          return (
+            (a.payment_date.localeCompare(b.payment_date) || a.created_at.localeCompare(b.created_at)) *
+            mul
+          );
+      }
+    });
+  }, [
+    payments,
+    studentById,
+    sessionFilter,
+    classFilter,
+    studentFilter,
+    methodFilter,
+    section,
+    dateFrom,
+    dateTo,
+    searchQuery,
+    sortKey,
+    sortDir,
+  ]);
+
+  // Financial Reports: Monthly BS Collection Chart (strictly from fee_payments.amount_paid)
+  const monthlyCollectionChart = useMemo(() => {
+    const map = new Map<string, { month: string; sortKey: number; amount: number; count: number }>();
+    for (const p of filteredPayments) {
+      const bs = adToBs(p.payment_date);
+      const label = `${getBSMonthName(bs.month).slice(0, 3)} ${bs.year}`;
+      const cur = map.get(label) || { month: label, sortKey: bs.year * 100 + bs.month, amount: 0, count: 0 };
+      cur.amount += p.amount_paid;
+      cur.count += 1;
+      map.set(label, cur);
+    }
+    return Array.from(map.values()).sort((a, b) => a.sortKey - b.sortKey);
+  }, [filteredPayments]);
+
+  // Financial Reports: Payment method summary
+  const methodBreakdown = useMemo(() => {
+    const map = new Map<string, { method: string; total: number; count: number }>();
+    for (const p of filteredPayments) {
+      const cur = map.get(p.payment_method) || { method: p.payment_method, total: 0, count: 0 };
+      cur.total += p.amount_paid;
+      cur.count += 1;
+      map.set(p.payment_method, cur);
+    }
+    return Array.from(map.values()).sort((a, b) => b.total - a.total);
+  }, [filteredPayments]);
+
+  // Financial Reports: Class-wise summary
+  const classFinancialSummary = useMemo(() => {
+    return classes
+      .filter((c) => classFilter === 'all' || c.id === classFilter)
+      .map((c) => {
+        const clsStudents = students.filter(
+          (s) => s.class_id === c.id && (sessionFilter === 'all' || s.session_id === sessionFilter)
+        );
+        const clsStudentIds = new Set(clsStudents.map((s) => s.id));
+        const clsInvoices = filteredInvoices.filter(
+          (i) => i.class_id === c.id || clsStudentIds.has(i.student_id)
+        );
+        const clsPayments = filteredPayments.filter((p) => clsStudentIds.has(p.student_id));
+        const billed = clsInvoices.reduce((sum, i) => sum + i.total_amount, 0);
+        const discounts = clsInvoices.reduce((sum, i) => sum + i.discount_amount, 0);
+        const collected = clsPayments.reduce((sum, p) => sum + p.amount_paid, 0);
+        const outstanding = clsInvoices.reduce((sum, i) => sum + i.balance_amount, 0);
+        return {
+          id: c.id,
+          name: c.name,
+          studentCount: clsStudents.length,
+          invoiceCount: clsInvoices.length,
+          billed,
+          discounts,
+          collected,
+          outstanding,
+        };
+      });
+  }, [classes, classFilter, students, sessionFilter, filteredInvoices, filteredPayments]);
+
+  // Advance Reports: Per-student advance summary
+  const advanceStudentRows = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return students
+      .filter((s) => {
+        if (sessionFilter !== 'all' && s.session_id !== sessionFilter) return false;
+        if (classFilter !== 'all' && s.class_id !== classFilter) return false;
+        if (studentFilter !== 'all' && s.id !== studentFilter) return false;
+        const adv = studentAdvanceMap.get(s.id);
+        if (!adv || (adv.deposited <= 0 && adv.applied <= 0)) return false;
+        if (q) {
+          const hay = `${s.student_code} ${s.full_name} ${s.class_name}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      })
+      .map((s) => {
+        const adv = studentAdvanceMap.get(s.id) || { deposited: 0, applied: 0, available: 0 };
+        return {
+          ...s,
+          deposited: adv.deposited,
+          applied: adv.applied,
+          available: adv.available,
+        };
+      })
+      .sort((a, b) => b.available - a.available || b.deposited - a.deposited);
+  }, [students, sessionFilter, classFilter, studentFilter, studentAdvanceMap, searchQuery]);
+
+  // Student Financial History rollup
+  const studentHistoryRows = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const list = students
+      .filter((s) => {
+        if (sessionFilter !== 'all' && s.session_id !== sessionFilter) return false;
+        if (classFilter !== 'all' && s.class_id !== classFilter) return false;
+        if (studentFilter !== 'all' && s.id !== studentFilter) return false;
+        if (q) {
+          const hay = `${s.student_code} ${s.full_name} ${s.class_name} ${s.guardian_name}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      })
+      .map((s) => {
+        const stInv = invoices.filter((i) => {
+          if (i.student_id !== s.id) return false;
+          if (monthFilter !== 'all' && String(i.billing_month_bs) !== monthFilter) return false;
+          const d = i.created_at.slice(0, 10);
+          if (dateFrom && d < dateFrom) return false;
+          if (dateTo && d > dateTo) return false;
+          return true;
+        });
+        const stPay = payments.filter((p) => {
+          if (p.student_id !== s.id) return false;
+          if (dateFrom && p.payment_date < dateFrom) return false;
+          if (dateTo && p.payment_date > dateTo) return false;
+          return true;
+        });
+        const totalBilled = stInv.reduce((sum, i) => sum + i.total_amount, 0);
+        const totalDiscounts = stInv.reduce((sum, i) => sum + i.discount_amount, 0);
+        const totalPaid = stPay.reduce((sum, p) => sum + p.amount_paid, 0);
+        const outstanding = stInv.reduce((sum, i) => sum + i.balance_amount, 0);
+        const advAvailable = studentAdvanceMap.get(s.id)?.available || 0;
+        const ledgerStatus =
+          outstanding > 0 ? 'Due' : advAvailable > 0 ? 'Advance' : 'Settled';
+        return {
+          ...s,
+          invoiceCount: stInv.length,
+          paymentCount: stPay.length,
+          totalBilled,
+          totalDiscounts,
+          totalPaid,
+          advAvailable,
+          outstanding,
+          ledgerStatus,
+        };
+      })
+      .filter((r) => {
+        if (statusFilter === 'Unpaid' || statusFilter === 'Partial') return r.outstanding > 0;
+        if (statusFilter === 'Paid') return r.outstanding === 0;
+        return true;
+      });
+
+    return [...list].sort((a, b) => {
+      const mul = sortDir === 'asc' ? 1 : -1;
+      switch (sortKey) {
+        case 'student':
+          return a.full_name.localeCompare(b.full_name) * mul;
+        case 'class':
+          return a.class_name.localeCompare(b.class_name) * mul;
+        case 'billed':
+          return (a.totalBilled - b.totalBilled) * mul;
+        case 'paid':
+          return (a.totalPaid - b.totalPaid) * mul;
+        case 'advance':
+          return (a.advAvailable - b.advAvailable) * mul;
+        case 'outstanding':
+        default:
+          return (a.outstanding - b.outstanding) * mul;
+      }
+    });
+  }, [
+    students,
+    sessionFilter,
+    classFilter,
+    studentFilter,
+    searchQuery,
+    invoices,
+    payments,
+    monthFilter,
+    dateFrom,
+    dateTo,
+    studentAdvanceMap,
+    statusFilter,
+    sortKey,
+    sortDir,
+  ]);
+
+  // Paginated active slices
+  function paginate<T>(items: T[]): T[] {
+    const totalPages = Math.max(1, Math.ceil(items.length / pageSize));
+    const safePage = Math.min(page, totalPages);
+    const startIdx = (safePage - 1) * pageSize;
+    return items.slice(startIdx, startIdx + pageSize);
+  }
+
+  const pagedInvoices = paginate(filteredInvoices);
+  const pagedPayments = paginate(filteredPayments);
+  const pagedStudents = paginate(filteredStudents);
+  const pagedStudentHistory = paginate(studentHistoryRows);
+
+  // Totals (across ALL filtered rows, not just the active page)
+  const invoiceTotals = useMemo(
+    () => ({
+      total: filteredInvoices.reduce((s, i) => s + i.total_amount, 0),
+      paid: filteredInvoices.reduce((s, i) => s + i.paid_amount, 0),
+      advance: filteredInvoices.reduce((s, i) => s + i.advance_applied, 0),
+      discount: filteredInvoices.reduce((s, i) => s + i.discount_amount, 0),
+      balance: filteredInvoices.reduce((s, i) => s + i.balance_amount, 0),
+    }),
+    [filteredInvoices]
+  );
+
+  const paymentTotals = useMemo(
+    () => ({
+      amountPaid: filteredPayments.reduce((s, p) => s + p.amount_paid, 0),
+      advanceUsed: filteredPayments.reduce((s, p) => s + p.advance_used, 0),
+    }),
+    [filteredPayments]
+  );
+
+  const historyTotals = useMemo(
+    () => ({
+      billed: studentHistoryRows.reduce((s, r) => s + r.totalBilled, 0),
+      discounts: studentHistoryRows.reduce((s, r) => s + r.totalDiscounts, 0),
+      paid: studentHistoryRows.reduce((s, r) => s + r.totalPaid, 0),
+      advance: studentHistoryRows.reduce((s, r) => s + r.advAvailable, 0),
+      outstanding: studentHistoryRows.reduce((s, r) => s + r.outstanding, 0),
+    }),
+    [studentHistoryRows]
+  );
+
+  // Linked payments for Invoice Payment History Modal
+  const linkedPaymentsForInvoice = useMemo(() => {
+    if (!historyInvoice) return [];
+    return payments
+      .map((p) => {
+        const alloc = p.allocations.find((a) => a.invoice_id === historyInvoice.id);
+        if (!alloc && p.invoice_id !== historyInvoice.id) return null;
+        return {
+          payment: p,
+          allocatedCash: alloc ? alloc.allocated_amount : p.amount_paid,
+          allocatedAdvance: alloc ? Number(alloc.advance_allocated || 0) : 0,
+        };
+      })
+      .filter((x): x is NonNullable<typeof x> => x !== null);
+  }, [historyInvoice, payments]);
+
+  async function handleExportExcel() {
+    setExporting(true);
+    try {
+      const dateStamp = getTodayBS().readable.replace(/\s+/g, '-');
+      if (section === 'invoice_register' || section === 'outstanding_dues') {
+        const cols: ExcelColumnSpec<ReportInvoice>[] = [
+          { header: 'Invoice No.', width: 16, type: 'string', value: (r) => r.invoice_number, totalValue: `Total (${filteredInvoices.length})` },
+          { header: 'Student ID', width: 14, type: 'string', value: (r) => r.student_code },
+          { header: 'Student Name', width: 24, type: 'string', value: (r) => r.student_name },
+          { header: 'Class', width: 14, type: 'string', value: (r) => r.class_name },
+          { header: 'Billing Period (BS)', width: 22, type: 'string', value: (r) => r.invoice_title || `${getBSMonthName(r.billing_month_bs)} ${r.billing_year_bs}` },
+          { header: 'Invoice Date (BS)', width: 16, type: 'string', value: (r) => adToBs(r.created_at.slice(0, 10)).readable },
+          { header: 'Discount', width: 13, type: 'number', value: (r) => r.discount_amount, totalValue: invoiceTotals.discount },
+          { header: 'Total Amount', width: 14, type: 'number', value: (r) => r.total_amount, totalValue: invoiceTotals.total },
+          { header: 'Paid (Cash)', width: 14, type: 'number', value: (r) => r.paid_amount, totalValue: invoiceTotals.paid },
+          { header: 'Advance Applied', width: 15, type: 'number', value: (r) => r.advance_applied, totalValue: invoiceTotals.advance },
+          { header: 'Outstanding', width: 14, type: 'number', value: (r) => r.balance_amount, totalValue: invoiceTotals.balance },
+          { header: 'Status', width: 12, type: 'string', value: (r) => r.status },
+        ];
+        await exportReportToExcel(
+          `bms-${section}-${dateStamp}.xlsx`,
+          section === 'outstanding_dues' ? 'Outstanding Dues' : 'Invoice Register',
+          cols,
+          filteredInvoices,
+          true
+        );
+      } else if (section === 'receipt_register' || section === 'payment_register' || (section === 'financial_reports' && financialSubView === 'collection')) {
+        const cols: ExcelColumnSpec<ReportPayment>[] = [
+          { header: 'Receipt No.', width: 18, type: 'string', value: (r) => r.receipt_number, totalValue: `Total (${filteredPayments.length})` },
+          { header: 'Payment ID', width: 16, type: 'string', value: (r) => r.id.slice(0, 8) },
+          { header: 'Student ID', width: 14, type: 'string', value: (r) => r.student_code },
+          { header: 'Student Name', width: 24, type: 'string', value: (r) => r.student_name },
+          { header: 'Class', width: 14, type: 'string', value: (r) => studentById.get(r.student_id)?.class_name || '-' },
+          { header: 'Payment Date (BS)', width: 16, type: 'string', value: (r) => adToBs(r.payment_date).readable },
+          { header: 'Method', width: 15, type: 'string', value: (r) => r.payment_method },
+          { header: 'Reference No.', width: 16, type: 'string', value: (r) => r.reference_number || '-' },
+          { header: 'Amount Received', width: 16, type: 'number', value: (r) => r.amount_paid, totalValue: paymentTotals.amountPaid },
+          { header: 'Advance Used', width: 14, type: 'number', value: (r) => r.advance_used, totalValue: paymentTotals.advanceUsed },
+          {
+            header: 'Related Invoices',
+            width: 30,
+            type: 'string',
+            value: (r) =>
+              r.payment_type === 'Advance'
+                ? 'Advance Deposit'
+                : r.allocations.map((a) => a.invoice_number).join(', ') || r.invoice_number,
+          },
+        ];
+        await exportReportToExcel(
+          `bms-${section}-${dateStamp}.xlsx`,
+          section === 'payment_register' ? 'Payment Register' : 'Receipt Register',
+          cols,
+          filteredPayments,
+          true
+        );
+      } else if (section === 'financial_reports' && financialSubView === 'class_summary') {
+        const cols: ExcelColumnSpec<(typeof classFinancialSummary)[number]>[] = [
+          { header: 'Class', width: 18, type: 'string', value: (r) => r.name, totalValue: 'Totals' },
+          { header: 'Students', width: 12, type: 'number', value: (r) => r.studentCount, totalValue: classFinancialSummary.reduce((s, r) => s + r.studentCount, 0) },
+          { header: 'Invoices', width: 12, type: 'number', value: (r) => r.invoiceCount, totalValue: classFinancialSummary.reduce((s, r) => s + r.invoiceCount, 0) },
+          { header: 'Total Billed', width: 15, type: 'number', value: (r) => r.billed, totalValue: classFinancialSummary.reduce((s, r) => s + r.billed, 0) },
+          { header: 'Scholarships', width: 14, type: 'number', value: (r) => r.discounts, totalValue: classFinancialSummary.reduce((s, r) => s + r.discounts, 0) },
+          { header: 'Total Collected', width: 15, type: 'number', value: (r) => r.collected, totalValue: classFinancialSummary.reduce((s, r) => s + r.collected, 0) },
+          { header: 'Outstanding', width: 15, type: 'number', value: (r) => r.outstanding, totalValue: classFinancialSummary.reduce((s, r) => s + r.outstanding, 0) },
+        ];
+        await exportReportToExcel(`bms-class-financial-${dateStamp}.xlsx`, 'Class Financial', cols, classFinancialSummary, true);
+      } else if (section === 'scholarship_reports') {
+        const cols: ExcelColumnSpec<ReportInvoice>[] = [
+          { header: 'Invoice No.', width: 16, type: 'string', value: (r) => r.invoice_number, totalValue: `Total (${filteredInvoices.length})` },
+          { header: 'Student', width: 24, type: 'string', value: (r) => r.student_name },
+          { header: 'Class', width: 14, type: 'string', value: (r) => r.class_name },
+          { header: 'Scholarship Label', width: 22, type: 'string', value: (r) => r.scholarship_label || 'Scholarship' },
+          { header: 'Billing Period (BS)', width: 20, type: 'string', value: (r) => `${getBSMonthName(r.billing_month_bs)} ${r.billing_year_bs}` },
+          { header: 'Discount Granted', width: 16, type: 'number', value: (r) => r.discount_amount, totalValue: invoiceTotals.discount },
+          { header: 'Net Billed', width: 14, type: 'number', value: (r) => r.total_amount, totalValue: invoiceTotals.total },
+        ];
+        await exportReportToExcel(`bms-scholarships-${dateStamp}.xlsx`, 'Scholarships', cols, filteredInvoices, true);
+      } else if (section === 'advance_reports') {
+        const cols: ExcelColumnSpec<(typeof advanceStudentRows)[number]>[] = [
+          { header: 'Student ID', width: 14, type: 'string', value: (r) => r.student_code, totalValue: `Total (${advanceStudentRows.length})` },
+          { header: 'Student Name', width: 24, type: 'string', value: (r) => r.full_name },
+          { header: 'Class', width: 14, type: 'string', value: (r) => r.class_name },
+          { header: 'Total Deposited', width: 16, type: 'number', value: (r) => r.deposited, totalValue: advanceStudentRows.reduce((s, r) => s + r.deposited, 0) },
+          { header: 'Applied to Invoices', width: 18, type: 'number', value: (r) => r.applied, totalValue: advanceStudentRows.reduce((s, r) => s + r.applied, 0) },
+          { header: 'Available Credit', width: 16, type: 'number', value: (r) => r.available, totalValue: advanceStudentRows.reduce((s, r) => s + r.available, 0) },
+        ];
+        await exportReportToExcel(`bms-advance-reports-${dateStamp}.xlsx`, 'Advance Reports', cols, advanceStudentRows, true);
+      } else if (section === 'student_history') {
+        const cols: ExcelColumnSpec<(typeof studentHistoryRows)[number]>[] = [
+          { header: 'Student ID', width: 14, type: 'string', value: (r) => r.student_code, totalValue: `Total (${studentHistoryRows.length})` },
+          { header: 'Student Name', width: 24, type: 'string', value: (r) => r.full_name },
+          { header: 'Class', width: 14, type: 'string', value: (r) => r.class_name },
+          { header: 'Total Billed', width: 15, type: 'number', value: (r) => r.totalBilled, totalValue: historyTotals.billed },
+          { header: 'Scholarships', width: 14, type: 'number', value: (r) => r.totalDiscounts, totalValue: historyTotals.discounts },
+          { header: 'Total Paid', width: 15, type: 'number', value: (r) => r.totalPaid, totalValue: historyTotals.paid },
+          { header: 'Advance Credit', width: 15, type: 'number', value: (r) => r.advAvailable, totalValue: historyTotals.advance },
+          { header: 'Outstanding', width: 15, type: 'number', value: (r) => r.outstanding, totalValue: historyTotals.outstanding },
+          { header: 'Status', width: 12, type: 'string', value: (r) => r.ledgerStatus },
+        ];
+        await exportReportToExcel(`bms-student-history-${dateStamp}.xlsx`, 'Student History', cols, studentHistoryRows, true);
+      } else {
+        const cols: ExcelColumnSpec<ReportStudent>[] = [
+          { header: 'Student ID', width: 14, type: 'string', value: (r) => r.student_code },
+          { header: 'Student Name', width: 24, type: 'string', value: (r) => r.full_name },
+          { header: 'Class', width: 14, type: 'string', value: (r) => r.class_name },
+          { header: 'Admission (BS)', width: 16, type: 'string', value: (r) => adToBs(r.admission_date_ad).readable },
+          { header: 'Scholarship', width: 20, type: 'string', value: (r) => r.scholarship_name || '-' },
+          { header: 'Status', width: 12, type: 'string', value: (r) => r.status },
+        ];
+        await exportReportToExcel(`bms-student-roster-${dateStamp}.xlsx`, 'Student Roster', cols, filteredStudents, false);
+      }
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  const showMonthFilter =
+    section === 'invoice_register' ||
+    section === 'outstanding_dues' ||
+    section === 'scholarship_reports' ||
+    section === 'student_history';
+  const showStatusFilter =
+    section === 'invoice_register' || section === 'student_history';
+  const showMethodFilter =
+    section === 'receipt_register' ||
+    section === 'payment_register' ||
+    (section === 'financial_reports' && financialSubView === 'collection');
+
+  const activeSectionLabel = SECTION_TABS.find((t) => t.id === section)?.label || 'Reports';
 
   return (
-    <div className="space-y-5">
-      {/* Header */}
-      <div className="no-print flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] bg-[#123778] text-white dark:bg-[#4F8CFF] dark:text-[#0F172A]">
-            <BarChart3 className="h-5 w-5" />
-          </div>
-          <h1 className="text-2xl font-bold tracking-tight text-[var(--text-primary)]">
-            Reports
-          </h1>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Button variant="outline" onClick={handleExport}>
-            <Download className="h-4 w-4" /> Export CSV
+    <div className="space-y-4">
+      {/* Header row — Clean heading with no subtitle */}
+      <div className="no-print flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-xl font-bold tracking-tight text-[var(--text-primary)] sm:text-2xl">
+          Reports
+        </h1>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={handleExportExcel}
+            disabled={exporting}
+          >
+            <FileSpreadsheet className="h-4 w-4" />
+            {exporting ? 'Exporting...' : 'Export Excel (.xlsx)'}
           </Button>
-          <Button onClick={() => window.print()}>
-            <Printer className="h-4 w-4" /> Print / Save PDF
+          <Button
+            type="button"
+            variant="primary"
+            size="sm"
+            onClick={() => window.print()}
+          >
+            <Printer className="h-4 w-4" />
+            Print Report
           </Button>
         </div>
       </div>
 
-      {/* Category Underline Tabs */}
-      <div className="no-print flex gap-5 border-b border-[var(--border)]">
-        <button
-          type="button"
-          onClick={() => {
-            setCategoryTab('fee');
-            setReportType('monthly_collection');
-          }}
-          className={`border-b-2 pb-2.5 text-sm font-semibold transition cursor-pointer ${
-            categoryTab === 'fee'
-              ? 'border-[#2459C5] text-[#2459C5] dark:border-[#4F8CFF] dark:text-[#4F8CFF]'
-              : 'border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-          }`}
-        >
-          Fee &amp; Scholarship Reports
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setCategoryTab('student');
-            setReportType('students_by_class');
-          }}
-          className={`border-b-2 pb-2.5 text-sm font-semibold transition cursor-pointer ${
-            categoryTab === 'student'
-              ? 'border-[#2459C5] text-[#2459C5] dark:border-[#4F8CFF] dark:text-[#4F8CFF]'
-              : 'border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-          }`}
-        >
-          Student &amp; Class Reports
-        </button>
-      </div>
-
-      {/* 2x3 Centered Icon Tile Selector Grid */}
-      <div className="no-print grid grid-cols-2 gap-3.5 sm:grid-cols-3 lg:grid-cols-6">
-        {selectorCards.map((card) => {
-          const Icon = card.icon;
-          const selected = reportType === card.id;
-          return (
-            <button
-              key={card.id}
-              type="button"
-              onClick={() => {
-                setReportType(card.id);
-                setCategoryTab(card.category);
-              }}
-              className={`group flex flex-col items-center justify-center rounded-[12px] border p-4 text-center transition-all cursor-pointer ${
-                selected
-                  ? 'border-[#2459C5] bg-blue-50/70 shadow-[var(--shadow-sm)] dark:border-[#4F8CFF] dark:bg-blue-950/30'
-                  : 'border-[var(--border)] bg-[var(--surface)] hover:border-[#2459C5]/60 hover:bg-[var(--surface-hover)] dark:hover:border-[#4F8CFF]/60'
-              }`}
-            >
-              <div
-                className={`mb-2.5 flex h-11 w-11 items-center justify-center rounded-[10px] transition ${
-                  selected
-                    ? 'bg-[#2459C5] text-white dark:bg-[#4F8CFF] dark:text-[#0F172A]'
-                    : 'bg-[var(--surface-muted)] text-[#123778] group-hover:bg-blue-50 group-hover:text-[#2459C5] dark:text-[#60A5FA]'
+      {/* 8-Section Navigation Bar */}
+      <div className="no-print overflow-x-auto pb-1">
+        <div className="inline-flex min-w-full gap-1 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1">
+          {SECTION_TABS.map((tab) => {
+            const Icon = tab.icon;
+            const active = section === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => switchSection(tab.id)}
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition-colors ${
+                  active
+                    ? 'bg-[#123778] text-white shadow-xs dark:bg-[#2459C5]'
+                    : 'text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]'
                 }`}
               >
-                <Icon className="h-5 w-5" />
-              </div>
-              <p className="text-xs font-semibold text-[var(--text-primary)]">{card.title}</p>
-              <p className="mt-0.5 truncate text-[11px] font-medium text-[var(--text-secondary)]">{card.metric}</p>
-            </button>
-          );
-        })}
+                <Icon className="h-3.5 w-3.5" />
+                <span>{tab.label}</span>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
-      {/* Filter Bar */}
-      <Card className="no-print p-4">
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-7">
-          <div className="relative md:col-span-2">
-            <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
-            <Input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search student, invoice, receipt..."
-              className="pl-9"
-            />
-          </div>
-          <Select value={classFilter} onChange={(e) => setClassFilter(e.target.value)}>
-            <option value="ALL">All Classes</option>
-            {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-          </Select>
-          <Select value={sessionFilter} onChange={(e) => setSessionFilter(e.target.value)}>
-            <option value="ALL">All Sessions</option>
-            {sessions.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-          </Select>
-          <Select value={studentFilter} onChange={(e) => setStudentFilter(e.target.value)}>
-            <option value="ALL">All Students</option>
-            {students.map((s) => <option key={s.id} value={s.id}>{s.full_name}</option>)}
-          </Select>
-          <div className="flex gap-1 md:col-span-2">
-            <Input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} title="From Date (AD)" />
-            <Input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} title="To Date (AD)" />
-            <Button variant="ghost" size="icon" onClick={resetFilters} title="Reset Filters">
-              <RotateCcw className="h-4 w-4" />
-            </Button>
-          </div>
-        </div>
-      </Card>
-
-      {/* Dynamic KPI Strip + Chart */}
-      <div className="no-print grid grid-cols-1 gap-5 lg:grid-cols-12">
-        <div className="grid grid-cols-2 gap-3 lg:col-span-5">
-          {kpis.map((k) => (
-            <Card key={k.label} className="flex flex-col justify-center p-4">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">{k.label}</p>
-              <p className={`mt-1.5 text-xl font-extrabold ${k.tone}`}>{k.value}</p>
-            </Card>
+      {/* Sub-navigation when Financial Reports is active */}
+      {section === 'financial_reports' && (
+        <div className="no-print flex flex-wrap items-center gap-2">
+          {[
+            { id: 'collection' as FinancialSubView, label: 'Fee Collection & Monthly Chart' },
+            { id: 'class_summary' as FinancialSubView, label: 'Class-wise Financial Summary' },
+            { id: 'admissions' as FinancialSubView, label: 'Admissions & Student Roster' },
+          ].map((sub) => (
+            <button
+              key={sub.id}
+              type="button"
+              onClick={() => {
+                setFinancialSubView(sub.id);
+                setPage(1);
+              }}
+              className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                financialSubView === sub.id
+                  ? 'border-[#2459C5] bg-[#2459C5]/10 text-[#123778] dark:border-[#4F8CFF] dark:bg-[#4F8CFF]/15 dark:text-[#93C5FD]'
+                  : 'border-[var(--border)] bg-[var(--surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              {sub.label}
+            </button>
           ))}
         </div>
+      )}
 
-        <Card className="lg:col-span-7">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm">{activeCard.title} Breakdown</CardTitle>
-            <CardDescription>
-              {isStudentReport
-                ? 'Filtered student count by class'
-                : isOutstanding
-                ? `Outstanding dues (${currency}) by class`
-                : `Collected amount (${currency}) by payment mode`}
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="h-44 pt-0">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={chartData}>
-                <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
-                <XAxis dataKey="label" fontSize={11} tick={{ fill: 'var(--text-secondary)' }} axisLine={false} tickLine={false} />
-                <YAxis fontSize={11} tick={{ fill: 'var(--text-secondary)' }} allowDecimals={false} axisLine={false} tickLine={false} />
-                <Tooltip
-                  contentStyle={{
-                    backgroundColor: 'var(--surface-raised)',
-                    borderColor: 'var(--border)',
-                    borderRadius: '8px',
-                    fontSize: '12px',
-                    color: 'var(--text-primary)',
-                  }}
-                />
-                <Bar
-                  dataKey="value"
-                  fill={isOutstanding ? '#EF4444' : isStudentReport ? '#123778' : '#2459C5'}
-                  radius={[4, 4, 0, 0]}
-                  maxBarSize={36}
-                />
-              </BarChart>
-            </ResponsiveContainer>
-          </CardContent>
-        </Card>
+      {/* Filter Bar */}
+      <div className="no-print rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3.5">
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-6">
+          <div className="relative sm:col-span-2 lg:col-span-2">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
+            <Input
+              value={searchQuery}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setPage(1);
+              }}
+              placeholder="Search student, ID, invoice no., receipt no., or ref..."
+              className="pl-9 text-xs"
+            />
+          </div>
+
+          <Select
+            aria-label="Filter by academic session"
+            value={sessionFilter}
+            onChange={(e) => {
+              setSessionFilter(e.target.value);
+              setPage(1);
+            }}
+            className="text-xs"
+          >
+            <option value="all">All Sessions</option>
+            {sessions.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name}{s.is_current ? ' (Current)' : ''}
+              </option>
+            ))}
+          </Select>
+
+          <Select
+            aria-label="Filter by class"
+            value={classFilter}
+            onChange={(e) => {
+              setClassFilter(e.target.value);
+              setPage(1);
+            }}
+            className="text-xs"
+          >
+            <option value="all">All Classes</option>
+            {classes.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </Select>
+
+          <Select
+            aria-label="Filter by student"
+            value={studentFilter}
+            onChange={(e) => {
+              setStudentFilter(e.target.value);
+              setPage(1);
+            }}
+            className="text-xs"
+          >
+            <option value="all">All Students</option>
+            {students.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.full_name} ({s.student_code})
+              </option>
+            ))}
+          </Select>
+
+          {showMonthFilter && (
+            <Select
+              aria-label="Filter by billing month"
+              value={monthFilter}
+              onChange={(e) => {
+                setMonthFilter(e.target.value);
+                setPage(1);
+              }}
+              className="text-xs"
+            >
+              <option value="all">All BS Months</option>
+              {Array.from({ length: 12 }, (_, idx) => idx + 1).map((m) => (
+                <option key={m} value={String(m)}>
+                  {getBSMonthName(m)}
+                </option>
+              ))}
+            </Select>
+          )}
+
+          {showStatusFilter && (
+            <Select
+              aria-label="Filter by invoice status"
+              value={statusFilter}
+              onChange={(e) => {
+                setStatusFilter(e.target.value);
+                setPage(1);
+              }}
+              className="text-xs"
+            >
+              <option value="all">All Statuses</option>
+              <option value="Paid">Paid / Settled</option>
+              <option value="Partial">Partial</option>
+              <option value="Unpaid">Unpaid</option>
+            </Select>
+          )}
+
+          {showMethodFilter && (
+            <Select
+              aria-label="Filter by payment method"
+              value={methodFilter}
+              onChange={(e) => {
+                setMethodFilter(e.target.value);
+                setPage(1);
+              }}
+              className="text-xs"
+            >
+              <option value="all">All Methods</option>
+              <option value="Cash">Cash</option>
+              <option value="Bank Transfer">Bank Transfer</option>
+              <option value="eSewa">eSewa</option>
+              <option value="Khalti">Khalti</option>
+              <option value="ConnectIPS">ConnectIPS</option>
+              <option value="Cheque">Cheque</option>
+            </Select>
+          )}
+
+          <div className="flex items-center gap-1.5 sm:col-span-2">
+            <Input
+              type="date"
+              aria-label="From date"
+              value={dateFrom}
+              onChange={(e) => {
+                setDateFrom(e.target.value);
+                setPage(1);
+              }}
+              className="text-xs"
+            />
+            <span className="text-xs text-[var(--text-muted)]">to</span>
+            <Input
+              type="date"
+              aria-label="To date"
+              value={dateTo}
+              onChange={(e) => {
+                setDateTo(e.target.value);
+                setPage(1);
+              }}
+              className="text-xs"
+            />
+          </div>
+
+          <div className="flex items-center gap-2">
+            {hasActiveFilters && (
+              <Button type="button" variant="outline" size="sm" onClick={resetFilters}>
+                <RotateCcw className="h-3.5 w-3.5" />
+                Reset
+              </Button>
+            )}
+
+            {section === 'invoice_register' && <TableColumnToggle {...invoiceTable} />}
+            {section === 'receipt_register' && <TableColumnToggle {...receiptTable} />}
+            {section === 'payment_register' && <TableColumnToggle {...paymentTable} />}
+            {section === 'outstanding_dues' && <TableColumnToggle {...outstandingTable} />}
+            {section === 'student_history' && <TableColumnToggle {...studentHistoryTable} />}
+            {section === 'financial_reports' && financialSubView === 'admissions' && (
+              <TableColumnToggle {...studentRosterTable} />
+            )}
+          </div>
+        </div>
       </div>
 
-      {/* Printable Report Table */}
-      <Card id="printable-document" className="overflow-hidden p-6">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b-2 border-[#123778] pb-3 dark:border-[var(--border-strong)]">
-          <div className="flex items-center gap-3">
-            <SchoolCrest size="sm" logoUrl={schoolLogoUrl} />
-            <div>
-              <h2 className="text-lg font-bold text-[#123778] dark:text-[var(--text-primary)]">{schoolName}</h2>
-              <p className="text-xs font-semibold uppercase tracking-wider text-[#2459C5] dark:text-[#60A5FA]">
-                {activeCard.title}
-              </p>
+      {/* Printable Report Surface (hidden from print if Invoice Detail modal is open) */}
+      <div
+        id={detailInvoice ? undefined : 'printable-document'}
+        className={`${detailInvoice ? 'no-print ' : ''}rounded-xl border border-[var(--border)] bg-[var(--surface)] shadow-xs`}
+      >
+        {/* Print-only school header */}
+        <div className="hidden border-b-2 border-slate-800 p-4 print:block">
+          <div className="flex items-center justify-between gap-4">
+            <div className="flex items-center gap-3">
+              <SchoolCrest logoUrl={schoolLogoUrl} size="sm" />
+              <div>
+                <h2 className="text-base font-bold text-slate-900">{schoolName}</h2>
+                <p className="text-xs text-slate-600">
+                  {activeSectionLabel} — Printed {getTodayBS().readable} BS
+                </p>
+              </div>
             </div>
-          </div>
-          <div className="flex items-center gap-3">
-            <div className="text-right text-xs text-[var(--text-secondary)]">
-              <p>Generated: {todayBs.readable} BS</p>
-              <p>
-                Class: {classFilter === 'ALL' ? 'All' : classes.find((c) => c.id === classFilter)?.name}
-              </p>
+            <div className="text-right text-xs text-slate-600">
+              {currentSession && <div>Session: {currentSession.name}</div>}
             </div>
-            <TableColumnToggle {...activeTable} className="no-print" />
           </div>
         </div>
 
-        {isStudentReport && (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead>
-                <tr className="border-b border-[var(--border)] bg-[var(--surface-muted)] text-xs font-semibold uppercase text-[var(--text-secondary)]">
-                  {repStudentTable.isVisible('student_code') && <th className={repStudentTable.cellPadClass}>ID</th>}
-                  {repStudentTable.isVisible('student') && <th className={repStudentTable.cellPadClass}>Student Name</th>}
-                  {repStudentTable.isVisible('class') && <th className={repStudentTable.cellPadClass}>Class</th>}
-                  {repStudentTable.isVisible('admission') && <th className={repStudentTable.cellPadClass}>Admission (BS)</th>}
-                  {repStudentTable.isVisible('scholarship') && <th className={repStudentTable.cellPadClass}>Scholarship / Discount</th>}
-                  {repStudentTable.isVisible('status') && <th className={repStudentTable.cellPadClass}>Status</th>}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--border)]">
-                {filteredStudents.length === 0 ? (
-                  <tr>
-                    <td colSpan={Math.max(1, repStudentTable.visibleCount)} className="py-8 text-center text-[var(--text-secondary)]">
-                      No matching records.
-                    </td>
+        {/* SECTION 1: FINANCIAL REPORTS */}
+        {section === 'financial_reports' && (
+          <div className="space-y-5 p-4">
+            {financialSubView === 'collection' && (
+              <>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                  <div className="rounded-lg border border-[var(--border)] bg-[var(--surface-muted)] p-3.5">
+                    <div className="text-xs font-medium text-[var(--text-secondary)]">
+                      Actual Cash Collected
+                    </div>
+                    <div className="mt-1 text-lg font-bold tabular-nums text-emerald-700 dark:text-emerald-400">
+                      {formatNPR(paymentTotals.amountPaid, currency)}
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+                      {filteredPayments.length} receipts (net money received)
+                    </div>
+                  </div>
+                  <div className="rounded-lg border border-[var(--border)] bg-[var(--surface-muted)] p-3.5">
+                    <div className="text-xs font-medium text-[var(--text-secondary)]">
+                      Total Billed (Filtered)
+                    </div>
+                    <div className="mt-1 text-lg font-bold tabular-nums text-[var(--text-primary)]">
+                      {formatNPR(invoiceTotals.total, currency)}
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+                      {filteredInvoices.length} invoices
+                    </div>
+                  </div>
+                  <div className="rounded-lg border border-[var(--border)] bg-[var(--surface-muted)] p-3.5">
+                    <div className="text-xs font-medium text-[var(--text-secondary)]">
+                      Outstanding Receivables
+                    </div>
+                    <div className="mt-1 text-lg font-bold tabular-nums text-rose-700 dark:text-rose-400">
+                      {formatNPR(invoiceTotals.balance, currency)}
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+                      {filteredInvoices.filter((i) => i.balance_amount > 0).length} open invoices
+                    </div>
+                  </div>
+                  <div className="rounded-lg border border-[var(--border)] bg-[var(--surface-muted)] p-3.5">
+                    <div className="text-xs font-medium text-[var(--text-secondary)]">
+                      Scholarships & Discounts
+                    </div>
+                    <div className="mt-1 text-lg font-bold tabular-nums text-amber-700 dark:text-amber-400">
+                      {formatNPR(invoiceTotals.discount, currency)}
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+                      Advance used: {formatNPR(paymentTotals.advanceUsed, currency)}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+                  <div className="rounded-lg border border-[var(--border)] p-4 lg:col-span-2">
+                    <div className="mb-3 flex items-center justify-between">
+                      <h3 className="text-sm font-semibold text-[var(--text-primary)]">
+                        Monthly Fee Collection (BS)
+                      </h3>
+                      <span className="text-[11px] text-[var(--text-muted)]">
+                        Based on unique receipts
+                      </span>
+                    </div>
+                    {monthlyCollectionChart.length === 0 ? (
+                      <div className="flex h-56 items-center justify-center text-xs text-[var(--text-muted)]">
+                        No payment collections match current filters.
+                      </div>
+                    ) : (
+                      <div className="h-56 w-full">
+                        <ResponsiveContainer width="100%" height="100%">
+                          <BarChart data={monthlyCollectionChart}>
+                            <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.25)" />
+                            <XAxis dataKey="month" tick={{ fontSize: 11 }} />
+                            <YAxis tick={{ fontSize: 11 }} />
+                            <Tooltip
+                              formatter={(val) => formatNPR(Number(val || 0), currency)}
+                            />
+                            <Bar dataKey="amount" fill="#2459C5" radius={[4, 4, 0, 0]} />
+                          </BarChart>
+                        </ResponsiveContainer>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="rounded-lg border border-[var(--border)] p-4">
+                    <h3 className="mb-3 text-sm font-semibold text-[var(--text-primary)]">
+                      Collection by Payment Mode
+                    </h3>
+                    {methodBreakdown.length === 0 ? (
+                      <p className="text-xs text-[var(--text-muted)]">No payments recorded.</p>
+                    ) : (
+                      <div className="space-y-2.5">
+                        {methodBreakdown.map((m) => (
+                          <div
+                            key={m.method}
+                            className="flex items-center justify-between rounded-md border border-[var(--border)] bg-[var(--surface-muted)] px-3 py-2 text-xs"
+                          >
+                            <div>
+                              <div className="font-semibold text-[var(--text-primary)]">
+                                {m.method}
+                              </div>
+                              <div className="text-[11px] text-[var(--text-muted)]">
+                                {m.count} {m.count === 1 ? 'receipt' : 'receipts'}
+                              </div>
+                            </div>
+                            <div className="font-bold tabular-nums text-[var(--text-primary)]">
+                              {formatNPR(m.total, currency)}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </>
+            )}
+
+            {financialSubView === 'class_summary' && (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead>
+                    <tr className="border-b border-[var(--border)] bg-[var(--surface-muted)] text-xs font-semibold uppercase text-[var(--text-secondary)]">
+                      <th className="px-3 py-2.5">Class</th>
+                      <th className="px-3 py-2.5 text-right">Students</th>
+                      <th className="px-3 py-2.5 text-right">Invoices</th>
+                      <th className="px-3 py-2.5 text-right">Total Billed</th>
+                      <th className="px-3 py-2.5 text-right">Scholarships</th>
+                      <th className="px-3 py-2.5 text-right">Collected</th>
+                      <th className="px-3 py-2.5 text-right">Outstanding</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--border)]">
+                    {classFinancialSummary.map((row) => (
+                      <tr key={row.id} className="hover:bg-[var(--surface-hover)]">
+                        <td className="px-3 py-2.5 font-semibold text-[var(--text-primary)]">
+                          {row.name}
+                        </td>
+                        <td className="px-3 py-2.5 text-right tabular-nums">{row.studentCount}</td>
+                        <td className="px-3 py-2.5 text-right tabular-nums">{row.invoiceCount}</td>
+                        <td className="px-3 py-2.5 text-right tabular-nums">
+                          {formatNPR(row.billed, currency)}
+                        </td>
+                        <td className="px-3 py-2.5 text-right tabular-nums text-amber-600">
+                          {formatNPR(row.discounts, currency)}
+                        </td>
+                        <td className="px-3 py-2.5 text-right font-semibold tabular-nums text-emerald-600">
+                          {formatNPR(row.collected, currency)}
+                        </td>
+                        <td className="px-3 py-2.5 text-right font-bold tabular-nums text-rose-600">
+                          {formatNPR(row.outstanding, currency)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot>
+                    <tr className="border-t-2 border-slate-700 bg-[var(--surface-muted)] font-bold dark:border-slate-500">
+                      <td className="px-3 py-2.5">Totals</td>
+                      <td className="px-3 py-2.5 text-right tabular-nums">
+                        {classFinancialSummary.reduce((s, r) => s + r.studentCount, 0)}
+                      </td>
+                      <td className="px-3 py-2.5 text-right tabular-nums">
+                        {classFinancialSummary.reduce((s, r) => s + r.invoiceCount, 0)}
+                      </td>
+                      <td className="px-3 py-2.5 text-right tabular-nums">
+                        {formatNPR(classFinancialSummary.reduce((s, r) => s + r.billed, 0), currency)}
+                      </td>
+                      <td className="px-3 py-2.5 text-right tabular-nums text-amber-600">
+                        {formatNPR(classFinancialSummary.reduce((s, r) => s + r.discounts, 0), currency)}
+                      </td>
+                      <td className="px-3 py-2.5 text-right tabular-nums text-emerald-600">
+                        {formatNPR(classFinancialSummary.reduce((s, r) => s + r.collected, 0), currency)}
+                      </td>
+                      <td className="px-3 py-2.5 text-right tabular-nums text-rose-600">
+                        {formatNPR(classFinancialSummary.reduce((s, r) => s + r.outstanding, 0), currency)}
+                      </td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            )}
+
+            {financialSubView === 'admissions' && (
+              <>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-sm">
+                    <thead>
+                      <tr className="border-b border-[var(--border)] bg-[var(--surface-muted)] text-xs font-semibold uppercase text-[var(--text-secondary)]">
+                        {studentRosterTable.isVisible('student_code') && (
+                          <th className={studentRosterTable.cellPadClass}>Student ID</th>
+                        )}
+                        {studentRosterTable.isVisible('student') && (
+                          <th className={studentRosterTable.cellPadClass}>Student Name</th>
+                        )}
+                        {studentRosterTable.isVisible('class') && (
+                          <th className={studentRosterTable.cellPadClass}>Class</th>
+                        )}
+                        {studentRosterTable.isVisible('admission') && (
+                          <th className={studentRosterTable.cellPadClass}>Admission (BS)</th>
+                        )}
+                        {studentRosterTable.isVisible('scholarship') && (
+                          <th className={studentRosterTable.cellPadClass}>Scholarship</th>
+                        )}
+                        {studentRosterTable.isVisible('status') && (
+                          <th className={studentRosterTable.cellPadClass}>Status</th>
+                        )}
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[var(--border)]">
+                      {pagedStudents.length === 0 ? (
+                        <tr>
+                          <td
+                            colSpan={Math.max(1, studentRosterTable.visibleCount)}
+                            className="py-8 text-center text-[var(--text-secondary)]"
+                          >
+                            No students match the selected filters.
+                          </td>
+                        </tr>
+                      ) : (
+                        pagedStudents.map((s) => (
+                          <tr key={s.id} className="hover:bg-[var(--surface-hover)]">
+                            {studentRosterTable.isVisible('student_code') && (
+                              <td className={`${studentRosterTable.cellPadClass} font-mono text-xs text-[var(--text-muted)]`}>
+                                {s.student_code}
+                              </td>
+                            )}
+                            {studentRosterTable.isVisible('student') && (
+                              <td className={`${studentRosterTable.cellPadClass} font-semibold text-[var(--text-primary)]`}>
+                                {s.full_name}
+                              </td>
+                            )}
+                            {studentRosterTable.isVisible('class') && (
+                              <td className={studentRosterTable.cellPadClass}>{s.class_name}</td>
+                            )}
+                            {studentRosterTable.isVisible('admission') && (
+                              <td className={studentRosterTable.cellPadClass}>
+                                {adToBs(s.admission_date_ad).readable} BS
+                              </td>
+                            )}
+                            {studentRosterTable.isVisible('scholarship') && (
+                              <td className={studentRosterTable.cellPadClass}>
+                                {s.discount_type === 'None'
+                                  ? '-'
+                                  : `${s.scholarship_name || 'Discount'} (${
+                                      s.discount_type === 'Percentage'
+                                        ? `${s.discount_value}%`
+                                        : formatNPR(s.discount_value, currency)
+                                    })`}
+                              </td>
+                            )}
+                            {studentRosterTable.isVisible('status') && (
+                              <td className={studentRosterTable.cellPadClass}>
+                                <Badge variant={s.status === 'Active' ? 'success' : 'secondary'}>
+                                  {s.status}
+                                </Badge>
+                              </td>
+                            )}
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+                <PaginationFooter
+                  totalItems={filteredStudents.length}
+                  page={page}
+                  pageSize={pageSize}
+                  onPageChange={setPage}
+                  onPageSizeChange={setPageSize}
+                />
+              </>
+            )}
+          </div>
+        )}
+
+        {/* SECTION 2: INVOICE REGISTER */}
+        {section === 'invoice_register' && (
+          <>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead>
+                  <tr className="border-b border-[var(--border)] bg-[var(--surface-muted)] text-xs font-semibold uppercase text-[var(--text-secondary)]">
+                    {invoiceTable.isVisible('invoice_number') && (
+                      <SortableHeader
+                        label="Invoice No."
+                        sortKey="invoice_number"
+                        activeKey={sortKey}
+                        sortDir={sortDir}
+                        onToggle={toggleSort}
+                        className={invoiceTable.cellPadClass}
+                      />
+                    )}
+                    {invoiceTable.isVisible('student') && (
+                      <SortableHeader
+                        label="Student"
+                        sortKey="student"
+                        activeKey={sortKey}
+                        sortDir={sortDir}
+                        onToggle={toggleSort}
+                        className={invoiceTable.cellPadClass}
+                      />
+                    )}
+                    {invoiceTable.isVisible('class') && (
+                      <SortableHeader
+                        label="Class"
+                        sortKey="class"
+                        activeKey={sortKey}
+                        sortDir={sortDir}
+                        onToggle={toggleSort}
+                        className={invoiceTable.cellPadClass}
+                      />
+                    )}
+                    {invoiceTable.isVisible('month') && (
+                      <th className={invoiceTable.cellPadClass}>Billing Month</th>
+                    )}
+                    {invoiceTable.isVisible('invoice_date') && (
+                      <SortableHeader
+                        label="Invoice Date (BS)"
+                        sortKey="date"
+                        activeKey={sortKey}
+                        sortDir={sortDir}
+                        onToggle={toggleSort}
+                        className={invoiceTable.cellPadClass}
+                      />
+                    )}
+                    {invoiceTable.isVisible('total') && (
+                      <SortableHeader
+                        label="Total Amount"
+                        sortKey="total"
+                        activeKey={sortKey}
+                        sortDir={sortDir}
+                        onToggle={toggleSort}
+                        align="right"
+                        className={invoiceTable.cellPadClass}
+                      />
+                    )}
+                    {invoiceTable.isVisible('paid') && (
+                      <SortableHeader
+                        label="Paid Amount"
+                        sortKey="paid"
+                        activeKey={sortKey}
+                        sortDir={sortDir}
+                        onToggle={toggleSort}
+                        align="right"
+                        className={invoiceTable.cellPadClass}
+                      />
+                    )}
+                    {invoiceTable.isVisible('outstanding') && (
+                      <SortableHeader
+                        label="Outstanding"
+                        sortKey="balance"
+                        activeKey={sortKey}
+                        sortDir={sortDir}
+                        onToggle={toggleSort}
+                        align="right"
+                        className={invoiceTable.cellPadClass}
+                      />
+                    )}
+                    {invoiceTable.isVisible('status') && (
+                      <th className={invoiceTable.cellPadClass}>Status</th>
+                    )}
+                    {invoiceTable.isVisible('actions') && (
+                      <th className={`${invoiceTable.cellPadClass} no-print text-right`}>Actions</th>
+                    )}
                   </tr>
-                ) : (
-                  filteredStudents.map((s) => (
-                    <tr key={s.id} className="hover:bg-[var(--surface-hover)]">
-                      {repStudentTable.isVisible('student_code') && (
-                        <td className={`${repStudentTable.cellPadClass} font-mono text-[11px] text-[var(--text-muted)]`}>
-                          {s.student_code}
+                </thead>
+                <tbody className="divide-y divide-[var(--border)]">
+                  {pagedInvoices.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={Math.max(1, invoiceTable.visibleCount)}
+                        className="py-10 text-center text-[var(--text-secondary)]"
+                      >
+                        No invoices match the selected filters.
+                      </td>
+                    </tr>
+                  ) : (
+                    pagedInvoices.map((inv) => (
+                      <tr key={inv.id} className="hover:bg-[var(--surface-hover)]">
+                        {invoiceTable.isVisible('invoice_number') && (
+                          <td className={`${invoiceTable.cellPadClass} font-mono text-xs font-semibold text-[#123778] dark:text-[#93C5FD]`}>
+                            {inv.invoice_number}
+                          </td>
+                        )}
+                        {invoiceTable.isVisible('student') && (
+                          <td className={invoiceTable.cellPadClass}>
+                            <div className="font-semibold text-[var(--text-primary)]">{inv.student_name}</div>
+                            <div className="text-[11px] text-[var(--text-muted)]">{inv.student_code}</div>
+                          </td>
+                        )}
+                        {invoiceTable.isVisible('class') && (
+                          <td className={invoiceTable.cellPadClass}>{inv.class_name}</td>
+                        )}
+                        {invoiceTable.isVisible('month') && (
+                          <td className={invoiceTable.cellPadClass}>
+                            <div>{getBSMonthName(inv.billing_month_bs)} {inv.billing_year_bs}</div>
+                            {inv.invoice_title && (
+                              <div className="max-w-[200px] truncate text-[11px] text-[var(--text-muted)]">
+                                {inv.invoice_title}
+                              </div>
+                            )}
+                          </td>
+                        )}
+                        {invoiceTable.isVisible('invoice_date') && (
+                          <td className={`${invoiceTable.cellPadClass} whitespace-nowrap text-xs`}>
+                            {adToBs(inv.created_at.slice(0, 10)).readable} BS
+                          </td>
+                        )}
+                        {invoiceTable.isVisible('total') && (
+                          <td className={`${invoiceTable.cellPadClass} text-right font-semibold tabular-nums`}>
+                            {formatNPR(inv.total_amount, currency)}
+                          </td>
+                        )}
+                        {invoiceTable.isVisible('paid') && (
+                          <td className={`${invoiceTable.cellPadClass} text-right tabular-nums text-emerald-600`}>
+                            <div>{formatNPR(inv.paid_amount, currency)}</div>
+                            {inv.advance_applied > 0 && (
+                              <div className="text-[10px] text-teal-600">
+                                +{formatNPR(inv.advance_applied, currency)} adv
+                              </div>
+                            )}
+                          </td>
+                        )}
+                        {invoiceTable.isVisible('outstanding') && (
+                          <td className={`${invoiceTable.cellPadClass} text-right font-bold tabular-nums text-rose-600`}>
+                            {formatNPR(inv.balance_amount, currency)}
+                          </td>
+                        )}
+                        {invoiceTable.isVisible('status') && (
+                          <td className={invoiceTable.cellPadClass}>
+                            <Badge
+                              variant={
+                                inv.status === 'Paid'
+                                  ? 'success'
+                                  : inv.status === 'Partial'
+                                    ? 'warning'
+                                    : 'danger'
+                              }
+                            >
+                              {inv.status}
+                            </Badge>
+                          </td>
+                        )}
+                        {invoiceTable.isVisible('actions') && (
+                          <td className={`${invoiceTable.cellPadClass} no-print text-right`}>
+                            <div className="inline-flex items-center gap-1">
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => setDetailInvoice(inv)}
+                                title="View Invoice Details"
+                              >
+                                <Eye className="h-3.5 w-3.5" /> View
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => setHistoryInvoice(inv)}
+                                title="Payment History for this Invoice"
+                              >
+                                <History className="h-3.5 w-3.5" /> Payments
+                              </Button>
+                            </div>
+                          </td>
+                        )}
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+                {filteredInvoices.length > 0 && (
+                  <tfoot>
+                    <tr className="border-t-2 border-slate-700 bg-[var(--surface-muted)] font-bold dark:border-slate-500">
+                      <td colSpan={Math.max(1, [
+                        invoiceTable.isVisible('invoice_number'),
+                        invoiceTable.isVisible('student'),
+                        invoiceTable.isVisible('class'),
+                        invoiceTable.isVisible('month'),
+                        invoiceTable.isVisible('invoice_date'),
+                      ].filter(Boolean).length)} className={invoiceTable.cellPadClass}>
+                        Filtered Totals ({filteredInvoices.length} invoices)
+                      </td>
+                      {invoiceTable.isVisible('total') && (
+                        <td className={`${invoiceTable.cellPadClass} text-right tabular-nums`}>
+                          {formatNPR(invoiceTotals.total, currency)}
                         </td>
                       )}
-                      {repStudentTable.isVisible('student') && (
-                        <td className={`${repStudentTable.cellPadClass} font-semibold text-[var(--text-primary)]`}>{s.full_name}</td>
+                      {invoiceTable.isVisible('paid') && (
+                        <td className={`${invoiceTable.cellPadClass} text-right tabular-nums text-emerald-600`}>
+                          {formatNPR(invoiceTotals.paid, currency)}
+                        </td>
                       )}
-                      {repStudentTable.isVisible('class') && (
-                        <td className={repStudentTable.cellPadClass}>{s.class_name}</td>
+                      {invoiceTable.isVisible('outstanding') && (
+                        <td className={`${invoiceTable.cellPadClass} text-right tabular-nums text-rose-600`}>
+                          {formatNPR(invoiceTotals.balance, currency)}
+                        </td>
                       )}
-                      {repStudentTable.isVisible('admission') && (
-                        <td className={repStudentTable.cellPadClass}>{adToBs(s.admission_date_ad).readable} BS</td>
+                      {invoiceTable.isVisible('status') && <td className={invoiceTable.cellPadClass} />}
+                      {invoiceTable.isVisible('actions') && <td className={`${invoiceTable.cellPadClass} no-print`} />}
+                    </tr>
+                  </tfoot>
+                )}
+              </table>
+            </div>
+            <PaginationFooter
+              totalItems={filteredInvoices.length}
+              page={page}
+              pageSize={pageSize}
+              onPageChange={setPage}
+              onPageSizeChange={setPageSize}
+            />
+          </>
+        )}
+
+        {/* SECTION 3: RECEIPT REGISTER (Strictly 1 row per official receipt) */}
+        {section === 'receipt_register' && (
+          <>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead>
+                  <tr className="border-b border-[var(--border)] bg-[var(--surface-muted)] text-xs font-semibold uppercase text-[var(--text-secondary)]">
+                    {receiptTable.isVisible('receipt_number') && (
+                      <SortableHeader
+                        label="Receipt No."
+                        sortKey="receipt_number"
+                        activeKey={sortKey}
+                        sortDir={sortDir}
+                        onToggle={toggleSort}
+                        className={receiptTable.cellPadClass}
+                      />
+                    )}
+                    {receiptTable.isVisible('student') && (
+                      <SortableHeader
+                        label="Student"
+                        sortKey="student"
+                        activeKey={sortKey}
+                        sortDir={sortDir}
+                        onToggle={toggleSort}
+                        className={receiptTable.cellPadClass}
+                      />
+                    )}
+                    {receiptTable.isVisible('class') && (
+                      <th className={receiptTable.cellPadClass}>Class</th>
+                    )}
+                    {receiptTable.isVisible('payment_date') && (
+                      <SortableHeader
+                        label="Payment Date (BS)"
+                        sortKey="payment_date"
+                        activeKey={sortKey}
+                        sortDir={sortDir}
+                        onToggle={toggleSort}
+                        className={receiptTable.cellPadClass}
+                      />
+                    )}
+                    {receiptTable.isVisible('method') && (
+                      <th className={receiptTable.cellPadClass}>Method</th>
+                    )}
+                    {receiptTable.isVisible('amount') && (
+                      <SortableHeader
+                        label="Amount Received"
+                        sortKey="amount"
+                        activeKey={sortKey}
+                        sortDir={sortDir}
+                        onToggle={toggleSort}
+                        align="right"
+                        className={receiptTable.cellPadClass}
+                      />
+                    )}
+                    {receiptTable.isVisible('related_invoices') && (
+                      <th className={receiptTable.cellPadClass}>Related Invoices</th>
+                    )}
+                    {receiptTable.isVisible('actions') && (
+                      <th className={`${receiptTable.cellPadClass} no-print text-right`}>Actions</th>
+                    )}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--border)]">
+                  {pagedPayments.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={Math.max(1, receiptTable.visibleCount)}
+                        className="py-10 text-center text-[var(--text-secondary)]"
+                      >
+                        No receipts match the selected filters.
+                      </td>
+                    </tr>
+                  ) : (
+                    pagedPayments.map((p) => {
+                      const st = studentById.get(p.student_id);
+                      const invCount = p.allocations.length;
+                      return (
+                        <tr key={p.id} className="hover:bg-[var(--surface-hover)]">
+                          {receiptTable.isVisible('receipt_number') && (
+                            <td className={`${receiptTable.cellPadClass} font-mono text-xs font-semibold text-[#123778] dark:text-[#93C5FD]`}>
+                              {p.receipt_number}
+                            </td>
+                          )}
+                          {receiptTable.isVisible('student') && (
+                            <td className={receiptTable.cellPadClass}>
+                              <div className="font-semibold text-[var(--text-primary)]">{p.student_name}</div>
+                              <div className="text-[11px] text-[var(--text-muted)]">{p.student_code}</div>
+                            </td>
+                          )}
+                          {receiptTable.isVisible('class') && (
+                            <td className={receiptTable.cellPadClass}>{st?.class_name || '-'}</td>
+                          )}
+                          {receiptTable.isVisible('payment_date') && (
+                            <td className={`${receiptTable.cellPadClass} whitespace-nowrap text-xs`}>
+                              {adToBs(p.payment_date).readable} BS
+                            </td>
+                          )}
+                          {receiptTable.isVisible('method') && (
+                            <td className={receiptTable.cellPadClass}>
+                              <div className="flex flex-wrap items-center gap-1">
+                                <Badge variant="secondary">{p.payment_method}</Badge>
+                                {p.payment_type === 'Advance' && (
+                                  <Badge variant="info">Advance Deposit</Badge>
+                                )}
+                                {p.advance_used > 0 && (
+                                  <span className="rounded bg-teal-100 px-1.5 py-0.5 text-[10px] font-semibold text-teal-800 dark:bg-teal-950 dark:text-teal-300">
+                                    +{formatNPR(p.advance_used, currency)} adv
+                                  </span>
+                                )}
+                              </div>
+                            </td>
+                          )}
+                          {receiptTable.isVisible('amount') && (
+                            <td className={`${receiptTable.cellPadClass} text-right font-bold tabular-nums text-emerald-600`}>
+                              {formatNPR(p.amount_paid, currency)}
+                            </td>
+                          )}
+                          {receiptTable.isVisible('related_invoices') && (
+                            <td className={receiptTable.cellPadClass}>
+                              {p.payment_type === 'Advance' ? (
+                                <span className="text-xs text-[var(--text-muted)]">Advance Credit</span>
+                              ) : invCount > 1 ? (
+                                <button
+                                  type="button"
+                                  onClick={() => setRelatedInvoicesPayment(p)}
+                                  className="inline-flex items-center gap-1 rounded-md bg-blue-50 px-2 py-0.5 text-xs font-semibold text-[#123778] hover:bg-blue-100 dark:bg-blue-950/60 dark:text-[#93C5FD]"
+                                >
+                                  <Layers className="h-3 w-3" />
+                                  {invCount} Invoices
+                                </button>
+                              ) : (
+                                <span className="font-mono text-xs text-[var(--text-secondary)]">
+                                  {p.allocations[0]?.invoice_number || p.invoice_number}
+                                </span>
+                              )}
+                            </td>
+                          )}
+                          {receiptTable.isVisible('actions') && (
+                            <td className={`${receiptTable.cellPadClass} no-print text-right`}>
+                              <div className="inline-flex items-center gap-1">
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => setReceiptPayment(p)}
+                                >
+                                  <Printer className="h-3.5 w-3.5" /> Reprint
+                                </Button>
+                                {p.payment_type === 'Invoice' && invCount > 0 && (
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="sm"
+                                    onClick={() => setRelatedInvoicesPayment(p)}
+                                  >
+                                    <Eye className="h-3.5 w-3.5" /> Invoices
+                                  </Button>
+                                )}
+                              </div>
+                            </td>
+                          )}
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+                {filteredPayments.length > 0 && (
+                  <tfoot>
+                    <tr className="border-t-2 border-slate-700 bg-[var(--surface-muted)] font-bold dark:border-slate-500">
+                      <td
+                        colSpan={Math.max(1, [
+                          receiptTable.isVisible('receipt_number'),
+                          receiptTable.isVisible('student'),
+                          receiptTable.isVisible('class'),
+                          receiptTable.isVisible('payment_date'),
+                          receiptTable.isVisible('method'),
+                        ].filter(Boolean).length)}
+                        className={receiptTable.cellPadClass}
+                      >
+                        Filtered Total ({filteredPayments.length} receipts)
+                      </td>
+                      {receiptTable.isVisible('amount') && (
+                        <td className={`${receiptTable.cellPadClass} text-right tabular-nums text-emerald-600`}>
+                          {formatNPR(paymentTotals.amountPaid, currency)}
+                        </td>
                       )}
-                      {repStudentTable.isVisible('scholarship') && (
-                        <td className={repStudentTable.cellPadClass}>
-                          {s.discount_type !== 'None' && s.discount_value > 0 ? (
-                            <Badge variant="warning">
-                              {s.discount_type === 'Percentage' ? `${s.discount_value}%` : formatNPR(s.discount_value, currency)}{' '}
-                              • {s.scholarship_name || 'Discount'}
+                      {receiptTable.isVisible('related_invoices') && <td className={receiptTable.cellPadClass} />}
+                      {receiptTable.isVisible('actions') && <td className={`${receiptTable.cellPadClass} no-print`} />}
+                    </tr>
+                  </tfoot>
+                )}
+              </table>
+            </div>
+            <PaginationFooter
+              totalItems={filteredPayments.length}
+              page={page}
+              pageSize={pageSize}
+              onPageChange={setPage}
+              onPageSizeChange={setPageSize}
+            />
+          </>
+        )}
+
+        {/* SECTION 4: PAYMENT REGISTER (Transaction audit register, 1 row per fee_payments row) */}
+        {section === 'payment_register' && (
+          <>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead>
+                  <tr className="border-b border-[var(--border)] bg-[var(--surface-muted)] text-xs font-semibold uppercase text-[var(--text-secondary)]">
+                    {paymentTable.isVisible('payment_id') && (
+                      <th className={paymentTable.cellPadClass}>Payment ID</th>
+                    )}
+                    {paymentTable.isVisible('receipt_number') && (
+                      <SortableHeader
+                        label="Receipt No."
+                        sortKey="receipt_number"
+                        activeKey={sortKey}
+                        sortDir={sortDir}
+                        onToggle={toggleSort}
+                        className={paymentTable.cellPadClass}
+                      />
+                    )}
+                    {paymentTable.isVisible('student') && (
+                      <SortableHeader
+                        label="Student"
+                        sortKey="student"
+                        activeKey={sortKey}
+                        sortDir={sortDir}
+                        onToggle={toggleSort}
+                        className={paymentTable.cellPadClass}
+                      />
+                    )}
+                    {paymentTable.isVisible('class') && (
+                      <th className={paymentTable.cellPadClass}>Class</th>
+                    )}
+                    {paymentTable.isVisible('payment_date') && (
+                      <SortableHeader
+                        label="Payment Date (BS)"
+                        sortKey="payment_date"
+                        activeKey={sortKey}
+                        sortDir={sortDir}
+                        onToggle={toggleSort}
+                        className={paymentTable.cellPadClass}
+                      />
+                    )}
+                    {paymentTable.isVisible('method') && (
+                      <th className={paymentTable.cellPadClass}>Method</th>
+                    )}
+                    {paymentTable.isVisible('reference') && (
+                      <th className={paymentTable.cellPadClass}>Reference No.</th>
+                    )}
+                    {paymentTable.isVisible('amount') && (
+                      <SortableHeader
+                        label="Amount Received"
+                        sortKey="amount"
+                        activeKey={sortKey}
+                        sortDir={sortDir}
+                        onToggle={toggleSort}
+                        align="right"
+                        className={paymentTable.cellPadClass}
+                      />
+                    )}
+                    {paymentTable.isVisible('advance_used') && (
+                      <th className={`${paymentTable.cellPadClass} text-right`}>Advance Used</th>
+                    )}
+                    {paymentTable.isVisible('actions') && (
+                      <th className={`${paymentTable.cellPadClass} no-print text-right`}>Actions</th>
+                    )}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--border)]">
+                  {pagedPayments.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={Math.max(1, paymentTable.visibleCount)}
+                        className="py-10 text-center text-[var(--text-secondary)]"
+                      >
+                        No payment transactions match the selected filters.
+                      </td>
+                    </tr>
+                  ) : (
+                    pagedPayments.map((p) => {
+                      const st = studentById.get(p.student_id);
+                      return (
+                        <tr key={p.id} className="hover:bg-[var(--surface-hover)]">
+                          {paymentTable.isVisible('payment_id') && (
+                            <td className={`${paymentTable.cellPadClass} font-mono text-[11px] text-[var(--text-muted)]`}>
+                              {p.id.slice(0, 8)}
+                            </td>
+                          )}
+                          {paymentTable.isVisible('receipt_number') && (
+                            <td className={`${paymentTable.cellPadClass} font-mono text-xs font-semibold`}>
+                              {p.receipt_number}
+                            </td>
+                          )}
+                          {paymentTable.isVisible('student') && (
+                            <td className={`${paymentTable.cellPadClass} font-semibold text-[var(--text-primary)]`}>
+                              {p.student_name}
+                            </td>
+                          )}
+                          {paymentTable.isVisible('class') && (
+                            <td className={paymentTable.cellPadClass}>{st?.class_name || '-'}</td>
+                          )}
+                          {paymentTable.isVisible('payment_date') && (
+                            <td className={`${paymentTable.cellPadClass} whitespace-nowrap text-xs`}>
+                              {adToBs(p.payment_date).readable} BS
+                            </td>
+                          )}
+                          {paymentTable.isVisible('method') && (
+                            <td className={paymentTable.cellPadClass}>
+                              <Badge variant="secondary">{p.payment_method}</Badge>
+                            </td>
+                          )}
+                          {paymentTable.isVisible('reference') && (
+                            <td className={`${paymentTable.cellPadClass} font-mono text-xs text-[var(--text-secondary)]`}>
+                              {p.reference_number || '-'}
+                            </td>
+                          )}
+                          {paymentTable.isVisible('amount') && (
+                            <td className={`${paymentTable.cellPadClass} text-right font-bold tabular-nums text-emerald-600`}>
+                              {formatNPR(p.amount_paid, currency)}
+                            </td>
+                          )}
+                          {paymentTable.isVisible('advance_used') && (
+                            <td className={`${paymentTable.cellPadClass} text-right tabular-nums text-teal-600`}>
+                              {p.advance_used > 0 ? formatNPR(p.advance_used, currency) : '-'}
+                            </td>
+                          )}
+                          {paymentTable.isVisible('actions') && (
+                            <td className={`${paymentTable.cellPadClass} no-print text-right`}>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => setReceiptPayment(p)}
+                              >
+                                <Printer className="h-3.5 w-3.5" /> Receipt
+                              </Button>
+                            </td>
+                          )}
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+                {filteredPayments.length > 0 && (
+                  <tfoot>
+                    <tr className="border-t-2 border-slate-700 bg-[var(--surface-muted)] font-bold dark:border-slate-500">
+                      <td
+                        colSpan={Math.max(1, [
+                          paymentTable.isVisible('payment_id'),
+                          paymentTable.isVisible('receipt_number'),
+                          paymentTable.isVisible('student'),
+                          paymentTable.isVisible('class'),
+                          paymentTable.isVisible('payment_date'),
+                          paymentTable.isVisible('method'),
+                          paymentTable.isVisible('reference'),
+                        ].filter(Boolean).length)}
+                        className={paymentTable.cellPadClass}
+                      >
+                        Filtered Total ({filteredPayments.length} payments)
+                      </td>
+                      {paymentTable.isVisible('amount') && (
+                        <td className={`${paymentTable.cellPadClass} text-right tabular-nums text-emerald-600`}>
+                          {formatNPR(paymentTotals.amountPaid, currency)}
+                        </td>
+                      )}
+                      {paymentTable.isVisible('advance_used') && (
+                        <td className={`${paymentTable.cellPadClass} text-right tabular-nums text-teal-600`}>
+                          {formatNPR(paymentTotals.advanceUsed, currency)}
+                        </td>
+                      )}
+                      {paymentTable.isVisible('actions') && <td className={`${paymentTable.cellPadClass} no-print`} />}
+                    </tr>
+                  </tfoot>
+                )}
+              </table>
+            </div>
+            <PaginationFooter
+              totalItems={filteredPayments.length}
+              page={page}
+              pageSize={pageSize}
+              onPageChange={setPage}
+              onPageSizeChange={setPageSize}
+            />
+          </>
+        )}
+
+        {/* SECTION 5: OUTSTANDING DUES */}
+        {section === 'outstanding_dues' && (
+          <>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead>
+                  <tr className="border-b border-[var(--border)] bg-[var(--surface-muted)] text-xs font-semibold uppercase text-[var(--text-secondary)]">
+                    {outstandingTable.isVisible('invoice_number') && (
+                      <SortableHeader
+                        label="Invoice No."
+                        sortKey="invoice_number"
+                        activeKey={sortKey}
+                        sortDir={sortDir}
+                        onToggle={toggleSort}
+                        className={outstandingTable.cellPadClass}
+                      />
+                    )}
+                    {outstandingTable.isVisible('student') && (
+                      <SortableHeader
+                        label="Student"
+                        sortKey="student"
+                        activeKey={sortKey}
+                        sortDir={sortDir}
+                        onToggle={toggleSort}
+                        className={outstandingTable.cellPadClass}
+                      />
+                    )}
+                    {outstandingTable.isVisible('class') && (
+                      <SortableHeader
+                        label="Class"
+                        sortKey="class"
+                        activeKey={sortKey}
+                        sortDir={sortDir}
+                        onToggle={toggleSort}
+                        className={outstandingTable.cellPadClass}
+                      />
+                    )}
+                    {outstandingTable.isVisible('month') && (
+                      <th className={outstandingTable.cellPadClass}>Billing Month</th>
+                    )}
+                    {outstandingTable.isVisible('total') && (
+                      <SortableHeader
+                        label="Net Total"
+                        sortKey="total"
+                        activeKey={sortKey}
+                        sortDir={sortDir}
+                        onToggle={toggleSort}
+                        align="right"
+                        className={outstandingTable.cellPadClass}
+                      />
+                    )}
+                    {outstandingTable.isVisible('paid') && (
+                      <SortableHeader
+                        label="Paid"
+                        sortKey="paid"
+                        activeKey={sortKey}
+                        sortDir={sortDir}
+                        onToggle={toggleSort}
+                        align="right"
+                        className={outstandingTable.cellPadClass}
+                      />
+                    )}
+                    {outstandingTable.isVisible('balance') && (
+                      <SortableHeader
+                        label="Outstanding"
+                        sortKey="balance"
+                        activeKey={sortKey}
+                        sortDir={sortDir}
+                        onToggle={toggleSort}
+                        align="right"
+                        className={outstandingTable.cellPadClass}
+                      />
+                    )}
+                    {outstandingTable.isVisible('status') && (
+                      <th className={outstandingTable.cellPadClass}>Status</th>
+                    )}
+                    {outstandingTable.isVisible('actions') && (
+                      <th className={`${outstandingTable.cellPadClass} no-print text-right`}>Actions</th>
+                    )}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--border)]">
+                  {pagedInvoices.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={Math.max(1, outstandingTable.visibleCount)}
+                        className="py-10 text-center text-[var(--text-secondary)]"
+                      >
+                        No outstanding dues found.
+                      </td>
+                    </tr>
+                  ) : (
+                    pagedInvoices.map((inv) => (
+                      <tr key={inv.id} className="hover:bg-[var(--surface-hover)]">
+                        {outstandingTable.isVisible('invoice_number') && (
+                          <td className={`${outstandingTable.cellPadClass} font-mono text-xs font-semibold`}>
+                            {inv.invoice_number}
+                          </td>
+                        )}
+                        {outstandingTable.isVisible('student') && (
+                          <td className={outstandingTable.cellPadClass}>
+                            <div className="font-semibold text-[var(--text-primary)]">{inv.student_name}</div>
+                            <div className="text-[11px] text-[var(--text-muted)]">{inv.student_code}</div>
+                          </td>
+                        )}
+                        {outstandingTable.isVisible('class') && (
+                          <td className={outstandingTable.cellPadClass}>{inv.class_name}</td>
+                        )}
+                        {outstandingTable.isVisible('month') && (
+                          <td className={outstandingTable.cellPadClass}>
+                            {getBSMonthName(inv.billing_month_bs)} {inv.billing_year_bs}
+                          </td>
+                        )}
+                        {outstandingTable.isVisible('total') && (
+                          <td className={`${outstandingTable.cellPadClass} text-right tabular-nums`}>
+                            {formatNPR(inv.total_amount, currency)}
+                          </td>
+                        )}
+                        {outstandingTable.isVisible('paid') && (
+                          <td className={`${outstandingTable.cellPadClass} text-right tabular-nums text-emerald-600`}>
+                            {formatNPR(inv.paid_amount + inv.advance_applied, currency)}
+                          </td>
+                        )}
+                        {outstandingTable.isVisible('balance') && (
+                          <td className={`${outstandingTable.cellPadClass} text-right font-bold tabular-nums text-rose-600`}>
+                            {formatNPR(inv.balance_amount, currency)}
+                          </td>
+                        )}
+                        {outstandingTable.isVisible('status') && (
+                          <td className={outstandingTable.cellPadClass}>
+                            <Badge variant={inv.status === 'Partial' ? 'warning' : 'danger'}>
+                              {inv.status}
                             </Badge>
-                          ) : (
-                            <span className="text-xs text-slate-400">Standard</span>
+                          </td>
+                        )}
+                        {outstandingTable.isVisible('actions') && (
+                          <td className={`${outstandingTable.cellPadClass} no-print text-right`}>
+                            <div className="inline-flex items-center gap-1.5">
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => setDetailInvoice(inv)}
+                              >
+                                <Eye className="h-3.5 w-3.5" /> View
+                              </Button>
+                              <Link
+                                href={`/fees?tab=ledger&studentId=${inv.student_id}`}
+                                className="rounded-md bg-[#123778] px-2.5 py-1 text-xs font-semibold text-white hover:bg-[#2459C5]"
+                              >
+                                Settle
+                              </Link>
+                            </div>
+                          </td>
+                        )}
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+                {filteredInvoices.length > 0 && (
+                  <tfoot>
+                    <tr className="border-t-2 border-slate-700 bg-[var(--surface-muted)] font-bold dark:border-slate-500">
+                      <td
+                        colSpan={Math.max(1, [
+                          outstandingTable.isVisible('invoice_number'),
+                          outstandingTable.isVisible('student'),
+                          outstandingTable.isVisible('class'),
+                          outstandingTable.isVisible('month'),
+                        ].filter(Boolean).length)}
+                        className={outstandingTable.cellPadClass}
+                      >
+                        Total Outstanding ({filteredInvoices.length} invoices)
+                      </td>
+                      {outstandingTable.isVisible('total') && (
+                        <td className={`${outstandingTable.cellPadClass} text-right tabular-nums`}>
+                          {formatNPR(invoiceTotals.total, currency)}
+                        </td>
+                      )}
+                      {outstandingTable.isVisible('paid') && (
+                        <td className={`${outstandingTable.cellPadClass} text-right tabular-nums text-emerald-600`}>
+                          {formatNPR(invoiceTotals.paid + invoiceTotals.advance, currency)}
+                        </td>
+                      )}
+                      {outstandingTable.isVisible('balance') && (
+                        <td className={`${outstandingTable.cellPadClass} text-right tabular-nums text-rose-600`}>
+                          {formatNPR(invoiceTotals.balance, currency)}
+                        </td>
+                      )}
+                      {outstandingTable.isVisible('status') && <td className={outstandingTable.cellPadClass} />}
+                      {outstandingTable.isVisible('actions') && <td className={`${outstandingTable.cellPadClass} no-print`} />}
+                    </tr>
+                  </tfoot>
+                )}
+              </table>
+            </div>
+            <PaginationFooter
+              totalItems={filteredInvoices.length}
+              page={page}
+              pageSize={pageSize}
+              onPageChange={setPage}
+              onPageSizeChange={setPageSize}
+            />
+          </>
+        )}
+
+        {/* SECTION 6: SCHOLARSHIP REPORTS */}
+        {section === 'scholarship_reports' && (
+          <div className="space-y-5 p-4">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div className="rounded-lg border border-[var(--border)] bg-[var(--surface-muted)] p-3.5">
+                <div className="text-xs font-medium text-[var(--text-secondary)]">
+                  Scholarship Beneficiaries
+                </div>
+                <div className="mt-1 text-lg font-bold tabular-nums text-[var(--text-primary)]">
+                  {filteredStudents.length}
+                </div>
+              </div>
+              <div className="rounded-lg border border-[var(--border)] bg-[var(--surface-muted)] p-3.5">
+                <div className="text-xs font-medium text-[var(--text-secondary)]">
+                  Discounted Invoices
+                </div>
+                <div className="mt-1 text-lg font-bold tabular-nums text-[var(--text-primary)]">
+                  {filteredInvoices.length}
+                </div>
+              </div>
+              <div className="rounded-lg border border-[var(--border)] bg-[var(--surface-muted)] p-3.5">
+                <div className="text-xs font-medium text-[var(--text-secondary)]">
+                  Total Scholarship Value Granted
+                </div>
+                <div className="mt-1 text-lg font-bold tabular-nums text-amber-700 dark:text-amber-400">
+                  {formatNPR(invoiceTotals.discount, currency)}
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <h3 className="mb-2 text-sm font-semibold text-[var(--text-primary)]">
+                Students Receiving Scholarships / Discounts
+              </h3>
+              <div className="overflow-x-auto rounded-lg border border-[var(--border)]">
+                <table className="w-full text-left text-sm">
+                  <thead>
+                    <tr className="border-b border-[var(--border)] bg-[var(--surface-muted)] text-xs font-semibold uppercase text-[var(--text-secondary)]">
+                      <th className="px-3 py-2">Student ID</th>
+                      <th className="px-3 py-2">Student Name</th>
+                      <th className="px-3 py-2">Class</th>
+                      <th className="px-3 py-2">Scholarship Plan</th>
+                      <th className="px-3 py-2 text-right">Concession</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--border)]">
+                    {filteredStudents.length === 0 ? (
+                      <tr>
+                        <td colSpan={5} className="py-6 text-center text-xs text-[var(--text-secondary)]">
+                          No scholarship beneficiaries match current filters.
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredStudents.map((s) => (
+                        <tr key={s.id} className="hover:bg-[var(--surface-hover)]">
+                          <td className="px-3 py-2 font-mono text-xs text-[var(--text-muted)]">{s.student_code}</td>
+                          <td className="px-3 py-2 font-semibold">{s.full_name}</td>
+                          <td className="px-3 py-2">{s.class_name}</td>
+                          <td className="px-3 py-2">{s.scholarship_name || 'Fee Concession'}</td>
+                          <td className="px-3 py-2 text-right font-semibold tabular-nums text-amber-600">
+                            {s.discount_type === 'Percentage'
+                              ? `${s.discount_value}%`
+                              : formatNPR(s.discount_value, currency)}
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div>
+              <h3 className="mb-2 text-sm font-semibold text-[var(--text-primary)]">
+                Invoice-Level Scholarship Deductions
+              </h3>
+              <div className="overflow-x-auto rounded-lg border border-[var(--border)]">
+                <table className="w-full text-left text-sm">
+                  <thead>
+                    <tr className="border-b border-[var(--border)] bg-[var(--surface-muted)] text-xs font-semibold uppercase text-[var(--text-secondary)]">
+                      <th className="px-3 py-2">Invoice No.</th>
+                      <th className="px-3 py-2">Student</th>
+                      <th className="px-3 py-2">Class</th>
+                      <th className="px-3 py-2">BS Month</th>
+                      <th className="px-3 py-2">Scholarship Label</th>
+                      <th className="px-3 py-2 text-right">Discount Granted</th>
+                      <th className="px-3 py-2 text-right">Net Billed</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--border)]">
+                    {pagedInvoices.length === 0 ? (
+                      <tr>
+                        <td colSpan={7} className="py-6 text-center text-xs text-[var(--text-secondary)]">
+                          No discounted invoices match current filters.
+                        </td>
+                      </tr>
+                    ) : (
+                      pagedInvoices.map((inv) => (
+                        <tr key={inv.id} className="hover:bg-[var(--surface-hover)]">
+                          <td className="px-3 py-2 font-mono text-xs font-semibold">{inv.invoice_number}</td>
+                          <td className="px-3 py-2 font-semibold">{inv.student_name}</td>
+                          <td className="px-3 py-2">{inv.class_name}</td>
+                          <td className="px-3 py-2">
+                            {getBSMonthName(inv.billing_month_bs)} {inv.billing_year_bs}
+                          </td>
+                          <td className="px-3 py-2">{inv.scholarship_label || 'Scholarship'}</td>
+                          <td className="px-3 py-2 text-right font-semibold tabular-nums text-amber-600">
+                            {formatNPR(inv.discount_amount, currency)}
+                          </td>
+                          <td className="px-3 py-2 text-right tabular-nums">
+                            {formatNPR(inv.total_amount, currency)}
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                  {filteredInvoices.length > 0 && (
+                    <tfoot>
+                      <tr className="border-t-2 border-slate-700 bg-[var(--surface-muted)] font-bold dark:border-slate-500">
+                        <td colSpan={5} className="px-3 py-2">
+                          Filtered Totals ({filteredInvoices.length} invoices)
+                        </td>
+                        <td className="px-3 py-2 text-right tabular-nums text-amber-600">
+                          {formatNPR(invoiceTotals.discount, currency)}
+                        </td>
+                        <td className="px-3 py-2 text-right tabular-nums">
+                          {formatNPR(invoiceTotals.total, currency)}
+                        </td>
+                      </tr>
+                    </tfoot>
+                  )}
+                </table>
+              </div>
+              <PaginationFooter
+                totalItems={filteredInvoices.length}
+                page={page}
+                pageSize={pageSize}
+                onPageChange={setPage}
+                onPageSizeChange={setPageSize}
+              />
+            </div>
+          </div>
+        )}
+
+        {/* SECTION 7: ADVANCE PAYMENT REPORTS */}
+        {section === 'advance_reports' && (
+          <div className="space-y-5 p-4">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div className="rounded-lg border border-[var(--border)] bg-[var(--surface-muted)] p-3.5">
+                <div className="text-xs font-medium text-[var(--text-secondary)]">
+                  Total Advance Deposited
+                </div>
+                <div className="mt-1 text-lg font-bold tabular-nums text-emerald-700 dark:text-emerald-400">
+                  {formatNPR(advanceStudentRows.reduce((s, r) => s + r.deposited, 0), currency)}
+                </div>
+              </div>
+              <div className="rounded-lg border border-[var(--border)] bg-[var(--surface-muted)] p-3.5">
+                <div className="text-xs font-medium text-[var(--text-secondary)]">
+                  Advance Applied to Invoices
+                </div>
+                <div className="mt-1 text-lg font-bold tabular-nums text-[var(--text-primary)]">
+                  {formatNPR(advanceStudentRows.reduce((s, r) => s + r.applied, 0), currency)}
+                </div>
+              </div>
+              <div className="rounded-lg border border-[var(--border)] bg-[var(--surface-muted)] p-3.5">
+                <div className="text-xs font-medium text-[var(--text-secondary)]">
+                  Available Credit Liability
+                </div>
+                <div className="mt-1 text-lg font-bold tabular-nums text-teal-700 dark:text-teal-400">
+                  {formatNPR(advanceStudentRows.reduce((s, r) => s + r.available, 0), currency)}
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <h3 className="mb-2 text-sm font-semibold text-[var(--text-primary)]">
+                Student Advance Balances
+              </h3>
+              <div className="overflow-x-auto rounded-lg border border-[var(--border)]">
+                <table className="w-full text-left text-sm">
+                  <thead>
+                    <tr className="border-b border-[var(--border)] bg-[var(--surface-muted)] text-xs font-semibold uppercase text-[var(--text-secondary)]">
+                      <th className="px-3 py-2">Student</th>
+                      <th className="px-3 py-2">Class</th>
+                      <th className="px-3 py-2 text-right">Deposited</th>
+                      <th className="px-3 py-2 text-right">Applied</th>
+                      <th className="px-3 py-2 text-right">Available Credit</th>
+                      <th className="no-print px-3 py-2 text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--border)]">
+                    {advanceStudentRows.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} className="py-6 text-center text-xs text-[var(--text-secondary)]">
+                          No advance balances match current filters.
+                        </td>
+                      </tr>
+                    ) : (
+                      advanceStudentRows.map((row) => (
+                        <tr key={row.id} className="hover:bg-[var(--surface-hover)]">
+                          <td className="px-3 py-2">
+                            <div className="font-semibold">{row.full_name}</div>
+                            <div className="text-[11px] text-[var(--text-muted)]">{row.student_code}</div>
+                          </td>
+                          <td className="px-3 py-2">{row.class_name}</td>
+                          <td className="px-3 py-2 text-right tabular-nums">
+                            {formatNPR(row.deposited, currency)}
+                          </td>
+                          <td className="px-3 py-2 text-right tabular-nums text-[var(--text-secondary)]">
+                            {formatNPR(row.applied, currency)}
+                          </td>
+                          <td className="px-3 py-2 text-right font-bold tabular-nums text-teal-600">
+                            {formatNPR(row.available, currency)}
+                          </td>
+                          <td className="no-print px-3 py-2 text-right">
+                            <Link
+                              href={`/fees?tab=ledger&studentId=${row.id}`}
+                              className="text-xs font-semibold text-[#2459C5] hover:underline"
+                            >
+                              Open Ledger
+                            </Link>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div>
+              <h3 className="mb-2 text-sm font-semibold text-[var(--text-primary)]">
+                Advance Deposit Receipts
+              </h3>
+              <div className="overflow-x-auto rounded-lg border border-[var(--border)]">
+                <table className="w-full text-left text-sm">
+                  <thead>
+                    <tr className="border-b border-[var(--border)] bg-[var(--surface-muted)] text-xs font-semibold uppercase text-[var(--text-secondary)]">
+                      <th className="px-3 py-2">Receipt No.</th>
+                      <th className="px-3 py-2">Student</th>
+                      <th className="px-3 py-2">Date (BS)</th>
+                      <th className="px-3 py-2">Method</th>
+                      <th className="px-3 py-2 text-right">Amount</th>
+                      <th className="no-print px-3 py-2 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--border)]">
+                    {pagedPayments.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} className="py-6 text-center text-xs text-[var(--text-secondary)]">
+                          No advance deposit transactions found.
+                        </td>
+                      </tr>
+                    ) : (
+                      pagedPayments.map((p) => (
+                        <tr key={p.id} className="hover:bg-[var(--surface-hover)]">
+                          <td className="px-3 py-2 font-mono text-xs font-semibold">{p.receipt_number}</td>
+                          <td className="px-3 py-2 font-semibold">{p.student_name}</td>
+                          <td className="px-3 py-2 text-xs">{adToBs(p.payment_date).readable} BS</td>
+                          <td className="px-3 py-2">
+                            <Badge variant="secondary">{p.payment_method}</Badge>
+                          </td>
+                          <td className="px-3 py-2 text-right font-bold tabular-nums text-emerald-600">
+                            {formatNPR(p.amount_paid, currency)}
+                          </td>
+                          <td className="no-print px-3 py-2 text-right">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => setReceiptPayment(p)}
+                            >
+                              <Printer className="h-3.5 w-3.5" /> Reprint
+                            </Button>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+              <PaginationFooter
+                totalItems={filteredPayments.length}
+                page={page}
+                pageSize={pageSize}
+                onPageChange={setPage}
+                onPageSizeChange={setPageSize}
+              />
+            </div>
+          </div>
+        )}
+
+        {/* SECTION 8: STUDENT FINANCIAL HISTORY */}
+        {section === 'student_history' && (
+          <>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead>
+                  <tr className="border-b border-[var(--border)] bg-[var(--surface-muted)] text-xs font-semibold uppercase text-[var(--text-secondary)]">
+                    {studentHistoryTable.isVisible('student') && (
+                      <SortableHeader
+                        label="Student"
+                        sortKey="student"
+                        activeKey={sortKey}
+                        sortDir={sortDir}
+                        onToggle={toggleSort}
+                        className={studentHistoryTable.cellPadClass}
+                      />
+                    )}
+                    {studentHistoryTable.isVisible('class') && (
+                      <SortableHeader
+                        label="Class"
+                        sortKey="class"
+                        activeKey={sortKey}
+                        sortDir={sortDir}
+                        onToggle={toggleSort}
+                        className={studentHistoryTable.cellPadClass}
+                      />
+                    )}
+                    {studentHistoryTable.isVisible('billed') && (
+                      <SortableHeader
+                        label="Total Billed"
+                        sortKey="billed"
+                        activeKey={sortKey}
+                        sortDir={sortDir}
+                        onToggle={toggleSort}
+                        align="right"
+                        className={studentHistoryTable.cellPadClass}
+                      />
+                    )}
+                    {studentHistoryTable.isVisible('discounts') && (
+                      <th className={`${studentHistoryTable.cellPadClass} text-right`}>Scholarships</th>
+                    )}
+                    {studentHistoryTable.isVisible('paid') && (
+                      <SortableHeader
+                        label="Total Paid"
+                        sortKey="paid"
+                        activeKey={sortKey}
+                        sortDir={sortDir}
+                        onToggle={toggleSort}
+                        align="right"
+                        className={studentHistoryTable.cellPadClass}
+                      />
+                    )}
+                    {studentHistoryTable.isVisible('advance') && (
+                      <SortableHeader
+                        label="Advance Credit"
+                        sortKey="advance"
+                        activeKey={sortKey}
+                        sortDir={sortDir}
+                        onToggle={toggleSort}
+                        align="right"
+                        className={studentHistoryTable.cellPadClass}
+                      />
+                    )}
+                    {studentHistoryTable.isVisible('outstanding') && (
+                      <SortableHeader
+                        label="Outstanding"
+                        sortKey="outstanding"
+                        activeKey={sortKey}
+                        sortDir={sortDir}
+                        onToggle={toggleSort}
+                        align="right"
+                        className={studentHistoryTable.cellPadClass}
+                      />
+                    )}
+                    {studentHistoryTable.isVisible('status') && (
+                      <th className={studentHistoryTable.cellPadClass}>Status</th>
+                    )}
+                    {studentHistoryTable.isVisible('actions') && (
+                      <th className={`${studentHistoryTable.cellPadClass} no-print text-right`}>Actions</th>
+                    )}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--border)]">
+                  {pagedStudentHistory.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={Math.max(1, studentHistoryTable.visibleCount)}
+                        className="py-10 text-center text-[var(--text-secondary)]"
+                      >
+                        No students match current filters.
+                      </td>
+                    </tr>
+                  ) : (
+                    pagedStudentHistory.map((row) => (
+                      <tr key={row.id} className="hover:bg-[var(--surface-hover)]">
+                        {studentHistoryTable.isVisible('student') && (
+                          <td className={studentHistoryTable.cellPadClass}>
+                            <div className="font-semibold text-[var(--text-primary)]">{row.full_name}</div>
+                            <div className="text-[11px] text-[var(--text-muted)]">
+                              {row.student_code} • {row.guardian_name}
+                            </div>
+                          </td>
+                        )}
+                        {studentHistoryTable.isVisible('class') && (
+                          <td className={studentHistoryTable.cellPadClass}>{row.class_name}</td>
+                        )}
+                        {studentHistoryTable.isVisible('billed') && (
+                          <td className={`${studentHistoryTable.cellPadClass} text-right tabular-nums`}>
+                            {formatNPR(row.totalBilled, currency)}
+                          </td>
+                        )}
+                        {studentHistoryTable.isVisible('discounts') && (
+                          <td className={`${studentHistoryTable.cellPadClass} text-right tabular-nums text-amber-600`}>
+                            {formatNPR(row.totalDiscounts, currency)}
+                          </td>
+                        )}
+                        {studentHistoryTable.isVisible('paid') && (
+                          <td className={`${studentHistoryTable.cellPadClass} text-right font-semibold tabular-nums text-emerald-600`}>
+                            {formatNPR(row.totalPaid, currency)}
+                          </td>
+                        )}
+                        {studentHistoryTable.isVisible('advance') && (
+                          <td className={`${studentHistoryTable.cellPadClass} text-right tabular-nums text-teal-600`}>
+                            {row.advAvailable > 0 ? formatNPR(row.advAvailable, currency) : '-'}
+                          </td>
+                        )}
+                        {studentHistoryTable.isVisible('outstanding') && (
+                          <td className={`${studentHistoryTable.cellPadClass} text-right font-bold tabular-nums text-rose-600`}>
+                            {formatNPR(row.outstanding, currency)}
+                          </td>
+                        )}
+                        {studentHistoryTable.isVisible('status') && (
+                          <td className={studentHistoryTable.cellPadClass}>
+                            <Badge
+                              variant={
+                                row.ledgerStatus === 'Due'
+                                  ? 'danger'
+                                  : row.ledgerStatus === 'Advance'
+                                    ? 'info'
+                                    : 'success'
+                              }
+                            >
+                              {row.ledgerStatus}
+                            </Badge>
+                          </td>
+                        )}
+                        {studentHistoryTable.isVisible('actions') && (
+                          <td className={`${studentHistoryTable.cellPadClass} no-print text-right`}>
+                            <Link
+                              href={`/fees?tab=ledger&studentId=${row.id}`}
+                              className="inline-flex items-center rounded-md border border-[var(--border)] px-2.5 py-1 text-xs font-semibold text-[#123778] hover:bg-[var(--surface-hover)] dark:text-[#93C5FD]"
+                            >
+                              Open Ledger
+                            </Link>
+                          </td>
+                        )}
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+                {studentHistoryRows.length > 0 && (
+                  <tfoot>
+                    <tr className="border-t-2 border-slate-700 bg-[var(--surface-muted)] font-bold dark:border-slate-500">
+                      <td
+                        colSpan={Math.max(1, [
+                          studentHistoryTable.isVisible('student'),
+                          studentHistoryTable.isVisible('class'),
+                        ].filter(Boolean).length)}
+                        className={studentHistoryTable.cellPadClass}
+                      >
+                        Filtered Totals ({studentHistoryRows.length} students)
+                      </td>
+                      {studentHistoryTable.isVisible('billed') && (
+                        <td className={`${studentHistoryTable.cellPadClass} text-right tabular-nums`}>
+                          {formatNPR(historyTotals.billed, currency)}
+                        </td>
+                      )}
+                      {studentHistoryTable.isVisible('discounts') && (
+                        <td className={`${studentHistoryTable.cellPadClass} text-right tabular-nums text-amber-600`}>
+                          {formatNPR(historyTotals.discounts, currency)}
+                        </td>
+                      )}
+                      {studentHistoryTable.isVisible('paid') && (
+                        <td className={`${studentHistoryTable.cellPadClass} text-right tabular-nums text-emerald-600`}>
+                          {formatNPR(historyTotals.paid, currency)}
+                        </td>
+                      )}
+                      {studentHistoryTable.isVisible('advance') && (
+                        <td className={`${studentHistoryTable.cellPadClass} text-right tabular-nums text-teal-600`}>
+                          {formatNPR(historyTotals.advance, currency)}
+                        </td>
+                      )}
+                      {studentHistoryTable.isVisible('outstanding') && (
+                        <td className={`${studentHistoryTable.cellPadClass} text-right tabular-nums text-rose-600`}>
+                          {formatNPR(historyTotals.outstanding, currency)}
+                        </td>
+                      )}
+                      {studentHistoryTable.isVisible('status') && <td className={studentHistoryTable.cellPadClass} />}
+                      {studentHistoryTable.isVisible('actions') && <td className={`${studentHistoryTable.cellPadClass} no-print`} />}
+                    </tr>
+                  </tfoot>
+                )}
+              </table>
+            </div>
+            <PaginationFooter
+              totalItems={studentHistoryRows.length}
+              page={page}
+              pageSize={pageSize}
+              onPageChange={setPage}
+              onPageSizeChange={setPageSize}
+            />
+          </>
+        )}
+      </div>
+
+      {/* INVOICE DETAIL MODAL */}
+      <Dialog
+        open={detailInvoice !== null}
+        onOpenChange={(open) => {
+          if (!open) setDetailInvoice(null);
+        }}
+        title={detailInvoice ? `Invoice ${detailInvoice.invoice_number}` : 'Invoice Details'}
+        maxWidthClass="max-w-2xl"
+      >
+        {detailInvoice && (
+          <div id="printable-document" className="space-y-4 text-sm">
+            <div className="flex items-start justify-between border-b border-[var(--border)] pb-3">
+              <div>
+                <div className="text-base font-bold text-[var(--text-primary)]">{schoolName}</div>
+                <div className="text-xs text-[var(--text-secondary)]">
+                  Student: <strong>{detailInvoice.student_name}</strong> ({detailInvoice.student_code}) •{' '}
+                  {detailInvoice.class_name}
+                </div>
+                <div className="text-xs text-[var(--text-secondary)]">
+                  Period: {detailInvoice.invoice_title || `${getBSMonthName(detailInvoice.billing_month_bs)} ${detailInvoice.billing_year_bs} BS`}
+                </div>
+              </div>
+              <div className="text-right">
+                <Badge
+                  variant={
+                    detailInvoice.status === 'Paid'
+                      ? 'success'
+                      : detailInvoice.status === 'Partial'
+                        ? 'warning'
+                        : 'danger'
+                  }
+                >
+                  {detailInvoice.status}
+                </Badge>
+                <div className="mt-1 text-xs text-[var(--text-muted)]">
+                  Issued: {adToBs(detailInvoice.created_at.slice(0, 10)).readable} BS
+                </div>
+              </div>
+            </div>
+
+            <div className="overflow-x-auto rounded-lg border border-[var(--border)]">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b border-[var(--border)] bg-[var(--surface-muted)] font-semibold uppercase text-[var(--text-secondary)]">
+                    <th className="px-3 py-2">Fee Component</th>
+                    <th className="px-3 py-2 text-right">Amount</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--border)]">
+                  {getInvoiceItemsSummary(detailInvoice).map((item, idx) => (
+                    <tr key={`${item.label}-${idx}`}>
+                      <td className="px-3 py-2">{item.label}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">
+                        {formatNPR(item.amount, currency)}
+                      </td>
+                    </tr>
+                  ))}
+                  {detailInvoice.discount_amount > 0 && (
+                    <tr>
+                      <td className="px-3 py-2 text-amber-700">
+                        Less: {detailInvoice.scholarship_label || 'Scholarship / Discount'}
+                      </td>
+                      <td className="px-3 py-2 text-right tabular-nums text-amber-700">
+                        -{formatNPR(detailInvoice.discount_amount, currency)}
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+                <tfoot className="border-t border-[var(--border)] bg-[var(--surface-muted)] font-semibold">
+                  <tr>
+                    <td className="px-3 py-2">Net Invoice Total</td>
+                    <td className="px-3 py-2 text-right tabular-nums">
+                      {formatNPR(detailInvoice.total_amount, currency)}
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className="px-3 py-2 text-emerald-700">Cash Paid</td>
+                    <td className="px-3 py-2 text-right tabular-nums text-emerald-700">
+                      {formatNPR(detailInvoice.paid_amount, currency)}
+                    </td>
+                  </tr>
+                  {detailInvoice.advance_applied > 0 && (
+                    <tr>
+                      <td className="px-3 py-2 text-teal-700">Advance Applied</td>
+                      <td className="px-3 py-2 text-right tabular-nums text-teal-700">
+                        {formatNPR(detailInvoice.advance_applied, currency)}
+                      </td>
+                    </tr>
+                  )}
+                  <tr className="font-bold">
+                    <td className="px-3 py-2 text-rose-700">Outstanding Balance</td>
+                    <td className="px-3 py-2 text-right tabular-nums text-rose-700">
+                      {formatNPR(detailInvoice.balance_amount, currency)}
+                    </td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+
+            {detailInvoice.remarks && (
+              <div className="rounded-md bg-[var(--surface-muted)] p-2.5 text-xs text-[var(--text-secondary)]">
+                Remarks: {detailInvoice.remarks}
+              </div>
+            )}
+
+            <div className="no-print flex flex-wrap justify-end gap-2 pt-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  const target = detailInvoice;
+                  setDetailInvoice(null);
+                  setHistoryInvoice(target);
+                }}
+              >
+                <History className="h-3.5 w-3.5" /> Payment History
+              </Button>
+              <Button type="button" variant="primary" size="sm" onClick={() => window.print()}>
+                <Printer className="h-3.5 w-3.5" /> Print Invoice
+              </Button>
+            </div>
+          </div>
+        )}
+      </Dialog>
+
+      {/* INVOICE PAYMENT HISTORY MODAL */}
+      <Dialog
+        open={historyInvoice !== null}
+        onOpenChange={(open) => {
+          if (!open) setHistoryInvoice(null);
+        }}
+        title={historyInvoice ? `Payments for ${historyInvoice.invoice_number}` : 'Invoice Payment History'}
+        maxWidthClass="max-w-2xl"
+      >
+        {historyInvoice && (
+          <div className="space-y-4 text-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface-muted)] p-3 text-xs">
+              <div>
+                <span className="font-semibold text-[var(--text-primary)]">{historyInvoice.student_name}</span>{' '}
+                • {historyInvoice.invoice_title || `${getBSMonthName(historyInvoice.billing_month_bs)} ${historyInvoice.billing_year_bs} BS`}
+              </div>
+              <div className="tabular-nums">
+                Total: <strong>{formatNPR(historyInvoice.total_amount, currency)}</strong> • Due:{' '}
+                <strong className="text-rose-600">{formatNPR(historyInvoice.balance_amount, currency)}</strong>
+              </div>
+            </div>
+
+            {linkedPaymentsForInvoice.length === 0 ? (
+              <div className="py-6 text-center text-xs text-[var(--text-secondary)]">
+                No cash payments have been allocated to this invoice yet.
+              </div>
+            ) : (
+              <div className="overflow-x-auto rounded-lg border border-[var(--border)]">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-[var(--border)] bg-[var(--surface-muted)] font-semibold uppercase text-[var(--text-secondary)]">
+                      <th className="px-3 py-2">Receipt No.</th>
+                      <th className="px-3 py-2">Date (BS)</th>
+                      <th className="px-3 py-2">Method</th>
+                      <th className="px-3 py-2 text-right">Applied Here</th>
+                      <th className="px-3 py-2 text-right">Receipt Total</th>
+                      <th className="px-3 py-2 text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--border)]">
+                    {linkedPaymentsForInvoice.map(({ payment, allocatedCash, allocatedAdvance }) => (
+                      <tr key={payment.id}>
+                        <td className="px-3 py-2 font-mono font-semibold">
+                          {payment.receipt_number}
+                          {payment.allocations.length > 1 && (
+                            <span className="ml-1.5 rounded bg-blue-100 px-1.5 py-0.5 text-[10px] text-[#123778]">
+                              Consolidated ({payment.allocations.length})
+                            </span>
                           )}
                         </td>
-                      )}
-                      {repStudentTable.isVisible('status') && (
-                        <td className={repStudentTable.cellPadClass}>
-                          <Badge variant={s.status === 'Active' ? 'success' : 'secondary'}>{s.status}</Badge>
+                        <td className="px-3 py-2">{adToBs(payment.payment_date).readable} BS</td>
+                        <td className="px-3 py-2">{payment.payment_method}</td>
+                        <td className="px-3 py-2 text-right font-semibold tabular-nums text-emerald-700">
+                          {formatNPR(allocatedCash, currency)}
+                          {allocatedAdvance > 0 && (
+                            <div className="text-[10px] text-teal-600">
+                              +{formatNPR(allocatedAdvance, currency)} adv
+                            </div>
+                          )}
                         </td>
-                      )}
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
+                        <td className="px-3 py-2 text-right tabular-nums">
+                          {formatNPR(payment.amount_paid, currency)}
+                        </td>
+                        <td className="px-3 py-2 text-right">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => {
+                              setHistoryInvoice(null);
+                              setReceiptPayment(payment);
+                            }}
+                          >
+                            <Printer className="h-3.5 w-3.5" /> Receipt
+                          </Button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         )}
+      </Dialog>
 
-        {isOutstanding && (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead>
-                <tr className="border-b border-[var(--border)] bg-[var(--surface-muted)] text-xs font-semibold uppercase text-[var(--text-secondary)]">
-                  {repOutstandingTable.isVisible('invoice_number') && <th className={repOutstandingTable.cellPadClass}>Invoice ID</th>}
-                  {repOutstandingTable.isVisible('student') && <th className={repOutstandingTable.cellPadClass}>Student</th>}
-                  {repOutstandingTable.isVisible('class') && <th className={repOutstandingTable.cellPadClass}>Class</th>}
-                  {repOutstandingTable.isVisible('month') && <th className={repOutstandingTable.cellPadClass}>BS Month</th>}
-                  {repOutstandingTable.isVisible('discount') && <th className={`${repOutstandingTable.cellPadClass} text-right`}>Discount</th>}
-                  {repOutstandingTable.isVisible('total') && <th className={`${repOutstandingTable.cellPadClass} text-right`}>Net Total</th>}
-                  {repOutstandingTable.isVisible('paid') && <th className={`${repOutstandingTable.cellPadClass} text-right`}>Paid</th>}
-                  {repOutstandingTable.isVisible('balance') && <th className={`${repOutstandingTable.cellPadClass} text-right`}>Balance</th>}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--border)]">
-                {filteredInvoices.length === 0 ? (
-                  <tr>
-                    <td colSpan={Math.max(1, repOutstandingTable.visibleCount)} className="py-8 text-center text-[var(--text-secondary)]">
-                      No outstanding invoices.
-                    </td>
-                  </tr>
-                ) : (
-                  filteredInvoices.map((i) => (
-                    <tr key={i.id} className="hover:bg-[var(--surface-hover)]">
-                      {repOutstandingTable.isVisible('invoice_number') && (
-                        <td className={`${repOutstandingTable.cellPadClass} font-mono text-[11px] text-[var(--text-muted)]`}>
-                          {i.invoice_number}
-                        </td>
-                      )}
-                      {repOutstandingTable.isVisible('student') && (
-                        <td className={`${repOutstandingTable.cellPadClass} font-semibold text-[var(--text-primary)]`}>{i.student_name}</td>
-                      )}
-                      {repOutstandingTable.isVisible('class') && (
-                        <td className={repOutstandingTable.cellPadClass}>{i.class_name}</td>
-                      )}
-                      {repOutstandingTable.isVisible('month') && (
-                        <td className={repOutstandingTable.cellPadClass}>{getBSMonthName(i.billing_month_bs)} {i.billing_year_bs}</td>
-                      )}
-                      {repOutstandingTable.isVisible('discount') && (
-                        <td className={`${repOutstandingTable.cellPadClass} text-right text-amber-600`}>
-                          {i.discount_amount > 0 ? formatNPR(i.discount_amount, currency) : '-'}
-                        </td>
-                      )}
-                      {repOutstandingTable.isVisible('total') && (
-                        <td className={`${repOutstandingTable.cellPadClass} text-right`}>{formatNPR(i.total_amount, currency)}</td>
-                      )}
-                      {repOutstandingTable.isVisible('paid') && (
-                        <td className={`${repOutstandingTable.cellPadClass} text-right text-emerald-600`}>{formatNPR(i.paid_amount, currency)}</td>
-                      )}
-                      {repOutstandingTable.isVisible('balance') && (
-                        <td className={`${repOutstandingTable.cellPadClass} text-right font-bold text-rose-600`}>{formatNPR(i.balance_amount, currency)}</td>
-                      )}
-                    </tr>
-                  ))
+      {/* RELATED INVOICES MODAL (FOR RECEIPTS / CONSOLIDATED PAYMENTS) */}
+      <Dialog
+        open={relatedInvoicesPayment !== null}
+        onOpenChange={(open) => {
+          if (!open) setRelatedInvoicesPayment(null);
+        }}
+        title={
+          relatedInvoicesPayment
+            ? `Invoices Covered by ${relatedInvoicesPayment.receipt_number}`
+            : 'Related Invoices'
+        }
+        maxWidthClass="max-w-2xl"
+      >
+        {relatedInvoicesPayment && (
+          <div className="space-y-4 text-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface-muted)] p-3 text-xs">
+              <div>
+                Student: <strong>{relatedInvoicesPayment.student_name}</strong> • Date:{' '}
+                <strong>{adToBs(relatedInvoicesPayment.payment_date).readable} BS</strong>
+              </div>
+              <div className="tabular-nums">
+                Cash Paid: <strong className="text-emerald-700">{formatNPR(relatedInvoicesPayment.amount_paid, currency)}</strong>
+                {relatedInvoicesPayment.advance_used > 0 && (
+                  <> • Advance Used: <strong className="text-teal-700">{formatNPR(relatedInvoicesPayment.advance_used, currency)}</strong></>
                 )}
-              </tbody>
-              {filteredInvoices.length > 0 && (
-                <tfoot>
-                  <tr className="border-t-2 border-slate-800 font-extrabold dark:border-slate-600">
-                    {outstandingLeadingCount > 0 && (
-                      <td colSpan={outstandingLeadingCount} className={repOutstandingTable.cellPadClass}>Totals</td>
-                    )}
-                    {repOutstandingTable.isVisible('discount') && (
-                      <td className={`${repOutstandingTable.cellPadClass} text-right text-amber-600`}>
-                        {formatNPR(filteredInvoices.reduce((s, i) => s + i.discount_amount, 0), currency)}
-                      </td>
-                    )}
-                    {repOutstandingTable.isVisible('total') && (
-                      <td className={`${repOutstandingTable.cellPadClass} text-right`}>
-                        {formatNPR(filteredInvoices.reduce((s, i) => s + i.total_amount, 0), currency)}
-                      </td>
-                    )}
-                    {repOutstandingTable.isVisible('paid') && (
-                      <td className={`${repOutstandingTable.cellPadClass} text-right text-emerald-600`}>
-                        {formatNPR(filteredInvoices.reduce((s, i) => s + i.paid_amount, 0), currency)}
-                      </td>
-                    )}
-                    {repOutstandingTable.isVisible('balance') && (
-                      <td className={`${repOutstandingTable.cellPadClass} text-right text-rose-600`}>
-                        {formatNPR(filteredInvoices.reduce((s, i) => s + i.balance_amount, 0), currency)}
-                      </td>
-                    )}
-                  </tr>
-                </tfoot>
-              )}
-            </table>
-          </div>
-        )}
+              </div>
+            </div>
 
-        {!isStudentReport && !isOutstanding && (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead>
-                <tr className="border-b border-[var(--border)] bg-[var(--surface-muted)] text-xs font-semibold uppercase text-[var(--text-secondary)]">
-                  {repPaymentTable.isVisible('receipt_number') && <th className={repPaymentTable.cellPadClass}>Receipt ID</th>}
-                  {repPaymentTable.isVisible('student') && <th className={repPaymentTable.cellPadClass}>Student</th>}
-                  {repPaymentTable.isVisible('date') && <th className={repPaymentTable.cellPadClass}>Date (BS)</th>}
-                  {repPaymentTable.isVisible('method') && <th className={repPaymentTable.cellPadClass}>Method</th>}
-                  {repPaymentTable.isVisible('amount') && <th className={`${repPaymentTable.cellPadClass} text-right`}>Amount Collected</th>}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--border)]">
-                {filteredPayments.length === 0 ? (
-                  <tr>
-                    <td colSpan={Math.max(1, repPaymentTable.visibleCount)} className="py-8 text-center text-[var(--text-secondary)]">
-                      No payments found.
-                    </td>
+            <div className="overflow-x-auto rounded-lg border border-[var(--border)]">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b border-[var(--border)] bg-[var(--surface-muted)] font-semibold uppercase text-[var(--text-secondary)]">
+                    <th className="px-3 py-2">Invoice No.</th>
+                    <th className="px-3 py-2">Description</th>
+                    <th className="px-3 py-2 text-right">Invoice Total</th>
+                    <th className="px-3 py-2 text-right">Cash Allocated</th>
+                    <th className="px-3 py-2 text-right">Adv Used</th>
+                    <th className="px-3 py-2 text-right">Current Due</th>
                   </tr>
-                ) : (
-                  filteredPayments.map((p) => (
-                    <tr key={p.id} className="hover:bg-[var(--surface-hover)]">
-                      {repPaymentTable.isVisible('receipt_number') && (
-                        <td className={`${repPaymentTable.cellPadClass} font-mono text-[11px] text-[var(--text-muted)]`}>{p.receipt_number}</td>
-                      )}
-                      {repPaymentTable.isVisible('student') && (
-                        <td className={`${repPaymentTable.cellPadClass} font-semibold text-[var(--text-primary)]`}>{p.student_name}</td>
-                      )}
-                      {repPaymentTable.isVisible('date') && (
-                        <td className={repPaymentTable.cellPadClass}>{adToBs(p.payment_date).readable} BS</td>
-                      )}
-                      {repPaymentTable.isVisible('method') && (
-                        <td className={repPaymentTable.cellPadClass}>
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <Badge variant="secondary">{p.payment_method}</Badge>
-                            {p.payment_type === 'Advance' && (
-                              <span className="rounded bg-teal-100 px-1.5 py-0.5 text-[10px] font-bold text-teal-700 dark:bg-teal-950 dark:text-teal-300">
-                                Advance
-                              </span>
-                            )}
-                          </div>
-                        </td>
-                      )}
-                      {repPaymentTable.isVisible('amount') && (
-                        <td className={`${repPaymentTable.cellPadClass} text-right font-bold text-emerald-600`}>{formatNPR(p.amount_paid, currency)}</td>
-                      )}
+                </thead>
+                <tbody className="divide-y divide-[var(--border)]">
+                  {relatedInvoicesPayment.allocations.map((alloc) => (
+                    <tr key={alloc.invoice_id}>
+                      <td className="px-3 py-2 font-mono font-semibold">{alloc.invoice_number}</td>
+                      <td className="px-3 py-2">
+                        {alloc.invoice_title ||
+                          (alloc.billing_month_bs && alloc.billing_year_bs
+                            ? `${getBSMonthName(alloc.billing_month_bs)} ${alloc.billing_year_bs} BS`
+                            : '-')}
+                      </td>
+                      <td className="px-3 py-2 text-right tabular-nums">
+                        {alloc.invoice_total !== undefined ? formatNPR(alloc.invoice_total, currency) : '-'}
+                      </td>
+                      <td className="px-3 py-2 text-right font-semibold tabular-nums text-emerald-700">
+                        {formatNPR(alloc.allocated_amount, currency)}
+                      </td>
+                      <td className="px-3 py-2 text-right tabular-nums text-teal-600">
+                        {alloc.advance_allocated ? formatNPR(alloc.advance_allocated, currency) : '-'}
+                      </td>
+                      <td className="px-3 py-2 text-right tabular-nums text-rose-600">
+                        {alloc.invoice_balance_after !== undefined
+                          ? formatNPR(alloc.invoice_balance_after, currency)
+                          : '-'}
+                      </td>
                     </tr>
-                  ))
-                )}
-              </tbody>
-              {filteredPayments.length > 0 && (
-                <tfoot>
-                  <tr className="border-t-2 border-slate-800 font-extrabold dark:border-slate-600">
-                    {paymentLeadingCount > 0 && (
-                      <td colSpan={paymentLeadingCount} className={repPaymentTable.cellPadClass}>
-                        Total Collected ({filteredPayments.length} receipts)
-                      </td>
-                    )}
-                    {repPaymentTable.isVisible('amount') && (
-                      <td className={`${repPaymentTable.cellPadClass} text-right text-emerald-600`}>
-                        {formatNPR(filteredPayments.reduce((s, p) => s + p.amount_paid, 0), currency)}
-                      </td>
-                    )}
-                  </tr>
-                </tfoot>
-              )}
-            </table>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                onClick={() => {
+                  const target = relatedInvoicesPayment;
+                  setRelatedInvoicesPayment(null);
+                  setReceiptPayment(target);
+                }}
+              >
+                <Printer className="h-3.5 w-3.5" /> Reprint Official Receipt
+              </Button>
+            </div>
           </div>
         )}
-      </Card>
+      </Dialog>
+
+      {/* OFFICIAL RECEIPT REPRINT MODAL */}
+      <Dialog
+        open={receiptPayment !== null}
+        onOpenChange={(open) => {
+          if (!open) setReceiptPayment(null);
+        }}
+        title={receiptPayment ? `Official Receipt ${receiptPayment.receipt_number}` : 'Official Receipt'}
+        maxWidthClass="max-w-5xl"
+      >
+        {receiptPayment && (() => {
+          const st = studentById.get(receiptPayment.student_id);
+          const advAvail = studentAdvanceMap.get(receiptPayment.student_id)?.available || 0;
+          return (
+            <PrintableReceipt
+              payment={receiptPayment}
+              studentMeta={{
+                class_name: st?.class_name || '',
+                roll_number: st?.roll_number ?? null,
+                student_code: receiptPayment.student_code,
+                guardian_name: st?.guardian_name,
+              }}
+              academicYearName={st?.session_name || currentSession?.name || '2083 BS'}
+              settings={settings}
+              currency={currency}
+              currentAdvanceAvailable={advAvail}
+            />
+          );
+        })()}
+      </Dialog>
     </div>
   );
 }

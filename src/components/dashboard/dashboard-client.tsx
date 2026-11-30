@@ -106,7 +106,7 @@ const QUICK_ACTIONS = [
     icon: FileSpreadsheet,
   },
   {
-    href: '/fees?tab=payments',
+    href: '/reports?section=receipt_register',
     title: 'Fee Receipts',
     subtitle: 'Print two quarter-A4 copies',
     icon: Coins,
@@ -325,7 +325,7 @@ export function DashboardClient({
               <CardDescription>Latest payments, monthly fee bills, and student registrations</CardDescription>
             </div>
           </div>
-          <Link href="/fees?tab=payments">
+          <Link href="/reports?section=receipt_register">
             <Button variant="ghost" size="sm">
               View All Receipts
             </Button>
