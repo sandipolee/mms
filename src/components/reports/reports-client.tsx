@@ -28,7 +28,6 @@ import {
   CreditCard,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { createClient } from '@/lib/supabase/client';
 import { adToBs, getBSMonthName, getTodayBS } from '@/lib/nepali-date';
 import { formatNPR } from '@/lib/utils';
 import { exportReportToExcel, type ExcelColumnSpec } from '@/lib/excel-reports';
@@ -426,44 +425,38 @@ export function ReportsClient({
     if (!deleteTarget || !canPermanentDelete) return;
     setDeletingRecord(true);
     try {
-      const supabase = createClient();
+      const targetId =
+        deleteTarget.kind === 'invoice'
+          ? deleteTarget.invoice.id
+          : deleteTarget.payment.id;
+
+      const res = await fetch('/api/admin/financial/delete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ kind: deleteTarget.kind, id: targetId }),
+      });
+
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        throw new Error(data?.error || 'Failed to permanently delete record');
+      }
+
       if (deleteTarget.kind === 'invoice') {
-        const { error } = await supabase.rpc('delete_invoice_permanently', {
-          p_invoice_id: deleteTarget.invoice.id,
-        });
-        if (error) {
-          throw new Error(error.message || 'Failed to permanently delete record');
-        }
         toast.success(
           `Invoice ${deleteTarget.invoice.invoice_number} permanently deleted from database.`
         );
       } else {
-        const { error } = await supabase.rpc('delete_payment_permanently', {
-          p_payment_id: deleteTarget.payment.id,
-        });
-        if (error) {
-          throw new Error(error.message || 'Failed to permanently delete record');
-        }
         toast.success(
           `Receipt ${deleteTarget.payment.receipt_number} permanently deleted from database.`
         );
       }
+
       setDeleteTarget(null);
       router.refresh();
     } catch (err) {
-      const msg =
-        err instanceof Error
-          ? err.message
-          : typeof err === 'object' && err !== null && 'message' in err
-          ? String((err as { message: unknown }).message)
-          : 'Failed to permanently delete record';
-      if (msg.includes('Could not find the function') || msg.includes('PGRST202')) {
-        toast.error(
-          'Database delete RPCs are not applied yet. Run supabase/migrations/008_admin_permanent_delete_rpcs.sql in your Supabase SQL Editor first.'
-        );
-      } else {
-        toast.error(msg);
-      }
+      toast.error(
+        err instanceof Error ? err.message : 'Failed to permanently delete record'
+      );
     } finally {
       setDeletingRecord(false);
     }
