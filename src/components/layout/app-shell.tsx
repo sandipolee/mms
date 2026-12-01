@@ -27,12 +27,14 @@ import { cn } from '@/lib/utils';
 import { getTodayBS } from '@/lib/nepali-date';
 import { useTheme, type Theme } from './theme-provider';
 import { SchoolCrest } from '@/components/ui/school-crest';
+import { NotificationBell } from './notification-bell';
 import type { UserProfile, UserRole } from '@/types/database';
 
 interface AppShellProps {
   user: UserProfile;
   schoolName: string;
   schoolLogoUrl?: string | null;
+  currency?: string;
   children: React.ReactNode;
 }
 
@@ -82,7 +84,7 @@ const NAV_ITEMS: NavItem[] = [
   },
 ];
 
-export function AppShell({ user, schoolName, schoolLogoUrl, children }: AppShellProps) {
+export function AppShell({ user, schoolName, schoolLogoUrl, currency = 'Rs.', children }: AppShellProps) {
   const pathname = usePathname();
   const router = useRouter();
   const { theme, setTheme } = useTheme();
@@ -196,7 +198,7 @@ export function AppShell({ user, schoolName, schoolLogoUrl, children }: AppShell
         <div className={cn('flex items-center', collapsed ? 'justify-center' : 'min-w-0 gap-2.5')}>
           <SchoolCrest size={collapsed ? 'xs' : 'sm'} logoUrl={schoolLogoUrl} />
           {!collapsed && (
-            <p className="truncate text-xs font-bold leading-snug tracking-tight text-white">{schoolName}</p>
+            <p className="text-[13px] font-bold leading-tight tracking-tight text-white">{schoolName}</p>
           )}
         </div>
         <button
@@ -227,11 +229,11 @@ export function AppShell({ user, schoolName, schoolLogoUrl, children }: AppShell
 
   return (
     <div className="min-h-screen bg-[var(--background)] text-[var(--text-primary)]">
-      {/* Persistent Desktop Sidebar (Expandable 240px / Collapsed 72px) */}
+      {/* Persistent Desktop Sidebar (Expandable 256px / Collapsed 72px) */}
       <aside
         className={cn(
           'no-print fixed inset-y-0 left-0 z-30 hidden overflow-visible border-r border-[#0E2C61] transition-[width] duration-200 lg:block dark:border-[#2E2E2E]',
-          collapsed ? 'w-[72px]' : 'w-[240px]'
+          collapsed ? 'w-[72px]' : 'w-[256px]'
         )}
       >
         {desktopSidebarContent}
@@ -244,7 +246,7 @@ export function AppShell({ user, schoolName, schoolLogoUrl, children }: AppShell
             className="fixed inset-0 bg-black/55"
             onClick={() => setMobileOpen(false)}
           />
-          <aside className="relative z-10 w-[250px] max-w-[82vw] shadow-xl">
+          <aside className="relative z-10 w-[260px] max-w-[82vw] shadow-xl">
             <button
               type="button"
               onClick={() => setMobileOpen(false)}
@@ -262,7 +264,7 @@ export function AppShell({ user, schoolName, schoolLogoUrl, children }: AppShell
       <div
         className={cn(
           'flex min-h-screen flex-col transition-[padding] duration-200',
-          collapsed ? 'lg:pl-[72px]' : 'lg:pl-[240px]'
+          collapsed ? 'lg:pl-[72px]' : 'lg:pl-[256px]'
         )}
       >
         <header className="no-print sticky top-0 z-20 h-[60px] border-b border-[var(--border)] bg-[var(--header)]">
@@ -283,6 +285,9 @@ export function AppShell({ user, schoolName, schoolLogoUrl, children }: AppShell
             </div>
 
             <div className="flex items-center gap-2.5">
+              {/* Fee Due Alerts Bell */}
+              <NotificationBell userRole={user.role} currency={currency} />
+
               {/* Light / Dark / System Switcher */}
               <div
                 className="flex items-center rounded-[8px] border border-[var(--border)] bg-[var(--surface-muted)] p-0.5"

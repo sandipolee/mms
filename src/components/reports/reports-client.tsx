@@ -1103,9 +1103,9 @@ export function ReportsClient({
         </div>
       </div>
 
-      {/* 8-Section Navigation Bar */}
-      <div className="no-print overflow-x-auto pb-1">
-        <div className="inline-flex min-w-full gap-1 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1">
+      {/* 7-Section Navigation Bar */}
+      <div className="no-print">
+        <div className="flex flex-wrap items-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1">
           {SECTION_TABS.map((tab) => {
             const Icon = tab.icon;
             const active = section === tab.id;
@@ -1114,7 +1114,7 @@ export function ReportsClient({
                 key={tab.id}
                 type="button"
                 onClick={() => switchSection(tab.id)}
-                className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition-colors ${
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors ${
                   active
                     ? 'bg-[#123778] text-white shadow-xs dark:bg-[#2459C5]'
                     : 'text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]'
@@ -1166,7 +1166,7 @@ export function ReportsClient({
                 setSearchQuery(e.target.value);
                 setPage(1);
               }}
-              placeholder="Search student, ID, invoice no., receipt no., or ref..."
+              placeholder="Search student, ID, invoice or receipt..."
               className="pl-9 text-xs"
             />
           </div>

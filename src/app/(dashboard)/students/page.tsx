@@ -8,7 +8,7 @@ export const dynamic = 'force-dynamic';
 export default async function StudentsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ action?: string }>;
+  searchParams: Promise<{ action?: string; studentId?: string }>;
 }) {
   await requireVerifiedUser();
   const params = await searchParams;
@@ -21,9 +21,10 @@ export default async function StudentsPage({
         .from('students')
         .select(`
           id, student_code, full_name, photo_url, dob_ad, gender, address, admission_date_ad, previous_school, status, scholarship_name, discount_type, discount_value, notes,
-          enrollments(id, class_id, academic_session_id, roll_number, classes(name), academic_sessions(name)),
+          enrollments(id, class_id, academic_session_id, roll_number, status, classes(name), academic_sessions(name, is_current, start_date)),
           student_parents(parent_id, parents(id, father_name, mother_name, guardian_name, contact_number, email, occupation, address)),
-          fee_invoices(id, invoice_title, billing_month_bs, billing_year_bs, total_amount, balance_amount, status, record_status, created_at)
+          fee_invoices(id, invoice_number, invoice_title, billing_month_bs, billing_year_bs, due_date, total_amount, paid_amount, balance_amount, discount_amount, status, record_status, created_at),
+          fee_payments(id, receipt_number, payment_type, payment_date, amount_paid, payment_method, record_status, created_at)
         `)
         .order('student_code', { ascending: true }),
       supabase
@@ -32,17 +33,24 @@ export default async function StudentsPage({
         .order('sort_order', { ascending: true }),
       supabase
         .from('academic_sessions')
-        .select('id, name, start_date, end_date, is_current, created_at, updated_at')
+        .select('id, name, start_date, end_date, is_current, is_archived, created_at, updated_at')
         .order('start_date', { ascending: false }),
     ]);
 
   const { user, schoolName, currency } = auth;
+  const sessionList = (sessionsData || []) as AcademicSession[];
+  const currentSessionId = sessionList.find((s) => s.is_current)?.id || sessionList[0]?.id || null;
 
   const unwrapOne = <T,>(val: T | T[] | null | undefined): T | null =>
     Array.isArray(val) ? val[0] ?? null : val ?? null;
 
   const initialStudents: EnrichedStudent[] = (studentsData || []).map((row) => {
-    const enr = Array.isArray(row.enrollments) ? row.enrollments[0] : null;
+    const allEnrollments = Array.isArray(row.enrollments) ? row.enrollments : [];
+    const enr =
+      allEnrollments.find((e) => e.academic_session_id === currentSessionId) ||
+      allEnrollments.find((e) => e.status === 'Enrolled') ||
+      allEnrollments[0] ||
+      null;
     const enrClass = unwrapOne(enr?.classes as { name?: string } | { name?: string }[] | null);
     const enrSession = unwrapOne(
       enr?.academic_sessions as { name?: string } | { name?: string }[] | null
@@ -72,14 +80,19 @@ export default async function StudentsPage({
       occupation?: string | null;
       address?: string | null;
     } | null;
-    const invs = Array.isArray(row.fee_invoices)
+
+    const activeInvoices = Array.isArray(row.fee_invoices)
       ? (row.fee_invoices as Array<{
           id: string;
+          invoice_number?: string;
           invoice_title: string | null;
           billing_month_bs: number;
           billing_year_bs: number;
+          due_date?: string;
           total_amount: number;
+          paid_amount?: number;
           balance_amount: number;
+          discount_amount?: number;
           status: string;
           record_status?: string;
           created_at: string;
@@ -87,8 +100,27 @@ export default async function StudentsPage({
           .filter((inv) => inv.record_status !== 'Voided')
           .slice()
           .sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''))
-          .slice(0, 4)
       : [];
+
+    const activePayments = Array.isArray(row.fee_payments)
+      ? (row.fee_payments as Array<{
+          id: string;
+          receipt_number: string;
+          payment_type: string;
+          payment_date: string;
+          amount_paid: number;
+          payment_method: string;
+          record_status?: string;
+          created_at: string;
+        }>)
+          .filter((p) => (p.record_status || 'Active') === 'Active')
+          .slice()
+          .sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''))
+      : [];
+
+    const totalBilled = activeInvoices.reduce((s, i) => s + Number(i.total_amount || 0), 0);
+    const totalPaid = activePayments.reduce((s, p) => s + Number(p.amount_paid || 0), 0);
+    const totalOutstanding = activeInvoices.reduce((s, i) => s + Number(i.balance_amount || 0), 0);
 
     return {
       id: row.id,
@@ -119,15 +151,33 @@ export default async function StudentsPage({
       parent_email: parent?.email || null,
       occupation: parent?.occupation || null,
       parent_address: parent?.address || null,
-      recent_fees: invs.map((i) => ({
+      recent_fees: activeInvoices.slice(0, 8).map((i) => ({
         id: i.id,
+        invoice_number: i.invoice_number || null,
         title: i.invoice_title,
         billing_month_bs: i.billing_month_bs,
         billing_year_bs: i.billing_year_bs,
+        due_date: i.due_date || null,
         total_amount: Number(i.total_amount || 0),
+        paid_amount: Number(i.paid_amount || 0),
         balance_amount: Number(i.balance_amount || 0),
         status: i.status,
       })),
+      recent_payments: activePayments.slice(0, 8).map((p) => ({
+        id: p.id,
+        receipt_number: p.receipt_number,
+        payment_type: p.payment_type,
+        payment_date: p.payment_date,
+        amount_paid: Number(p.amount_paid || 0),
+        payment_method: p.payment_method,
+      })),
+      fee_summary: {
+        total_billed: totalBilled,
+        total_paid: totalPaid,
+        total_outstanding: totalOutstanding,
+        invoice_count: activeInvoices.length,
+        payment_count: activePayments.length,
+      },
     };
   });
 
@@ -135,11 +185,12 @@ export default async function StudentsPage({
     <StudentsClient
       initialStudents={initialStudents}
       classes={(classesData || []) as SchoolClass[]}
-      sessions={(sessionsData || []) as AcademicSession[]}
+      sessions={sessionList}
       userRole={user!.role}
       schoolName={schoolName}
       currency={currency}
       initialAction={params.action || ''}
+      initialStudentId={params.studentId || ''}
     />
   );
 }

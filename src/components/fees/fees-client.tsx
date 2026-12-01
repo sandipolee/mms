@@ -33,6 +33,9 @@ import {
   ChevronDown,
   ChevronRight,
   Scale,
+  Copy,
+  Eye,
+  FileText,
 } from 'lucide-react';
 import type { SheetData } from 'write-excel-file/browser';
 import { createClient } from '@/lib/supabase/client';
@@ -46,6 +49,7 @@ import { Dialog } from '@/components/ui/dialog';
 import { BSDatePicker } from '@/components/ui/bs-date-picker';
 import { SchoolCrest } from '@/components/ui/school-crest';
 import { SettlementBar } from '@/components/ui/settlement-bar';
+import { ContextMenu, useContextMenu, type ContextMenuItem } from '@/components/ui/context-menu';
 import type { PrintableReceiptAllocation } from '@/components/fees/printable-receipt';
 
 const PrintableReceipt = dynamic(
@@ -278,6 +282,30 @@ export function FeesClient({
     setStudents(initialStudents);
   }, [initialStudents]);
 
+  useEffect(() => {
+    setTab(initialTab);
+  }, [initialTab]);
+
+  useEffect(() => {
+    setGenMode(initialGenMode);
+  }, [initialGenMode]);
+
+  useEffect(() => {
+    if (initialStudentId && initialStudents.some((s) => s.id === initialStudentId)) {
+      setLedgerStudentId(initialStudentId);
+      setSbStudentId(initialStudentId);
+      setMobileLedgerView('ledger');
+    }
+  }, [initialStudentId, initialStudents]);
+
+  const studentContextMenu = useContextMenu<BillingStudent>();
+  const ledgerEntryContextMenu = useContextMenu<{
+    id: string;
+    invoiceRef?: InvoiceRow;
+    paymentRef?: PaymentRow;
+  }>();
+  const [detailInvoice, setDetailInvoice] = useState<InvoiceRow | null>(null);
+
   // Scholarship & discount edit modal state (Fee Structures tab)
   const [schStudent, setSchStudent] = useState<BillingStudent | null>(null);
   const [schType, setSchType] = useState<DiscountType>('None');
@@ -308,7 +336,7 @@ export function FeesClient({
   const [ledgerSubTab, setLedgerSubTab] = useState<'transactions' | 'summary'>('transactions');
   const [ledgerSearch, setLedgerSearch] = useState('');
   const [ledgerClassFilter, setLedgerClassFilter] = useState('ALL');
-  const [ledgerStatusFilter, setLedgerStatusFilter] = useState<'ALL' | 'DUE' | 'SETTLED' | 'ADVANCE'>('ALL');
+  const [ledgerStatusFilter, setLedgerStatusFilter] = useState<'ALL' | 'DUE' | 'OVERDUE' | 'SETTLED' | 'ADVANCE'>('ALL');
   const [mobileLedgerView, setMobileLedgerView] = useState<'list' | 'ledger'>(() =>
     initialStudentId ? 'ledger' : 'list'
   );
@@ -1518,13 +1546,26 @@ export function FeesClient({
     return map;
   }, [students, activeInvoicesAll, activePaymentsAll]);
 
+  const studentOverdueMap = useMemo(() => {
+    const today = getTodayAD();
+    const map = new Map<string, number>();
+    for (const inv of activeInvoicesAll) {
+      if (inv.balance_amount > 0 && inv.due_date && inv.due_date < today) {
+        map.set(inv.student_id, (map.get(inv.student_id) || 0) + 1);
+      }
+    }
+    return map;
+  }, [activeInvoicesAll]);
+
   const ledgerStudentsFiltered = useMemo(() => {
     const q = ledgerSearch.trim().toLowerCase();
     return students.filter((s) => {
       if (ledgerClassFilter !== 'ALL' && s.class_id !== ledgerClassFilter) return false;
       const bal = studentBalanceMap.get(s.id)?.balance || 0;
       const adv = studentAdvanceMap.get(s.id)?.available || 0;
+      const overdueCount = studentOverdueMap.get(s.id) || 0;
       if (ledgerStatusFilter === 'DUE' && bal <= 0) return false;
+      if (ledgerStatusFilter === 'OVERDUE' && overdueCount <= 0) return false;
       if (ledgerStatusFilter === 'SETTLED' && (bal > 0 || adv > 0)) return false;
       if (ledgerStatusFilter === 'ADVANCE' && adv <= 0) return false;
       if (q) {
@@ -1540,7 +1581,7 @@ export function FeesClient({
       }
       return true;
     });
-  }, [students, ledgerSearch, ledgerClassFilter, ledgerStatusFilter, studentBalanceMap, studentAdvanceMap]);
+  }, [students, ledgerSearch, ledgerClassFilter, ledgerStatusFilter, studentBalanceMap, studentAdvanceMap, studentOverdueMap]);
 
   const activeLedgerStudent = students.find((s) => s.id === ledgerStudentId) || null;
   const activeStudentAdvance = activeLedgerStudent
@@ -1892,11 +1933,12 @@ export function FeesClient({
               </div>
 
               {/* Payment Status Filter */}
-              <div className="grid grid-cols-4 gap-1 rounded-[8px] bg-[var(--surface-muted)] p-0.5">
+              <div className="flex flex-wrap gap-1 rounded-[8px] bg-[var(--surface-muted)] p-1">
                 {(
                   [
                     ['ALL', 'All'],
                     ['DUE', 'Due'],
+                    ['OVERDUE', 'Overdue'],
                     ['SETTLED', 'Settled'],
                     ['ADVANCE', 'Advance'],
                   ] as const
@@ -1905,13 +1947,18 @@ export function FeesClient({
                     key={key}
                     type="button"
                     onClick={() => setLedgerStatusFilter(key)}
-                    className={`rounded-[6px] px-1.5 py-1 text-[11px] font-semibold transition cursor-pointer ${
+                    className={`rounded-[6px] px-2 py-1 text-[11px] font-semibold whitespace-nowrap transition cursor-pointer ${
                       ledgerStatusFilter === key
-                        ? 'bg-[var(--surface)] text-[#2459C5] shadow-[var(--shadow-xs)] dark:text-[#4F8CFF]'
+                        ? key === 'OVERDUE'
+                          ? 'bg-red-50 text-red-700 shadow-[var(--shadow-xs)] dark:bg-red-950/60 dark:text-[#F87171]'
+                          : 'bg-[var(--surface)] text-[#2459C5] shadow-[var(--shadow-xs)] dark:text-[#4F8CFF]'
                         : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                     }`}
                   >
                     {label}
+                    {key === 'OVERDUE' && studentOverdueMap.size > 0
+                      ? ` (${studentOverdueMap.size})`
+                      : ''}
                   </button>
                 ))}
               </div>
@@ -1964,6 +2011,7 @@ export function FeesClient({
                         setLedgerStudentId(s.id);
                         setMobileLedgerView('ledger');
                       }}
+                      onContextMenu={(e) => studentContextMenu.openMenu(e, s)}
                       className={`flex w-full items-center justify-between gap-2 border-l-2 px-3 py-2.5 text-left transition cursor-pointer ${
                         active
                           ? 'border-l-[#2459C5] bg-[#EFF6FF] dark:border-l-[#4F8CFF] dark:bg-[#1E3A5F]/40'
@@ -2405,6 +2453,7 @@ export function FeesClient({
                                       );
                                     }
                                   }}
+                                  onContextMenu={(e) => ledgerEntryContextMenu.openMenu(e, entry)}
                                   className={`${hasExpandableAllocs ? 'cursor-pointer ' : ''}${isInactiveEntry ? 'opacity-60 ' : ''}hover:bg-[var(--surface-hover)]`}
                                 >
                                   {ledgerTable.isVisible('date') && (
@@ -3406,7 +3455,7 @@ export function FeesClient({
                   />
                 </div>
 
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>
                     <label className="mb-1 block text-xs font-bold">BS Month</label>
                     <Select value={sbMonthBs} onChange={(e) => setSbMonthBs(Number(e.target.value))}>
@@ -3419,10 +3468,11 @@ export function FeesClient({
                       {[2082, 2083, 2084, 2085].map((y) => <option key={y} value={y}>{y} BS</option>)}
                     </Select>
                   </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-bold">Due Date (BS)</label>
-                    <BSDatePicker value={sbDueDate} onChange={setSbDueDate} />
-                  </div>
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-bold">Due Date (BS)</label>
+                  <BSDatePicker value={sbDueDate} onChange={setSbDueDate} />
                 </div>
 
                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -3867,7 +3917,7 @@ export function FeesClient({
             <Input required value={sbTitle} onChange={(e) => setSbTitle(e.target.value)} />
           </div>
 
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-xs font-bold">BS Month</label>
               <Select value={sbMonthBs} onChange={(e) => setSbMonthBs(Number(e.target.value))}>
@@ -3880,10 +3930,11 @@ export function FeesClient({
                 {[2082, 2083, 2084, 2085].map((y) => <option key={y} value={y}>{y} BS</option>)}
               </Select>
             </div>
-            <div>
-              <label className="mb-1 block text-xs font-bold">Due Date (BS)</label>
-              <BSDatePicker value={sbDueDate} onChange={setSbDueDate} />
-            </div>
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-bold">Due Date (BS)</label>
+            <BSDatePicker value={sbDueDate} onChange={setSbDueDate} />
           </div>
 
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -4460,6 +4511,255 @@ export function FeesClient({
           Only Administrator, Principal, or Accountant roles can edit default fee structures.
         </div>
       )}
+
+      {/* Invoice Details Dialog (opened via right-click context menu) */}
+      <Dialog
+        open={Boolean(detailInvoice)}
+        onOpenChange={(o) => !o && setDetailInvoice(null)}
+        title={detailInvoice ? `Invoice ${detailInvoice.invoice_number}` : ''}
+        description={
+          detailInvoice
+            ? `${detailInvoice.student_name} (${detailInvoice.student_code}) • ${getBSMonthName(
+                detailInvoice.billing_month_bs
+              )} ${detailInvoice.billing_year_bs} BS`
+            : undefined
+        }
+        maxWidthClass="max-w-md"
+      >
+        {detailInvoice && (
+          <div className="space-y-3 text-xs">
+            <div className="rounded-lg border border-[var(--border)] bg-[var(--surface-muted)] p-3 space-y-1.5">
+              <div className="flex justify-between">
+                <span className="text-[var(--text-secondary)]">Title:</span>
+                <strong className="text-[var(--text-primary)]">
+                  {detailInvoice.invoice_title ||
+                    `${getBSMonthName(detailInvoice.billing_month_bs)} ${detailInvoice.billing_year_bs} BS Fee Bill`}
+                </strong>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-[var(--text-secondary)]">Due Date (BS):</span>
+                <span>{adToBs(detailInvoice.due_date).readable} BS</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-[var(--text-secondary)]">Status:</span>
+                <Badge
+                  variant={
+                    detailInvoice.record_status === 'Voided'
+                      ? 'secondary'
+                      : detailInvoice.status === 'Paid'
+                      ? 'success'
+                      : detailInvoice.status === 'Partial'
+                      ? 'warning'
+                      : 'destructive'
+                  }
+                >
+                  {detailInvoice.record_status === 'Voided' ? 'Voided' : detailInvoice.status}
+                </Badge>
+              </div>
+            </div>
+
+            <div className="divide-y divide-[var(--border)] rounded-lg border border-[var(--border)]">
+              {(detailInvoice.line_items && detailInvoice.line_items.length > 0
+                ? detailInvoice.line_items
+                : [
+                    detailInvoice.tuition_amount > 0 && { name: 'Monthly Tuition Fee', amount: detailInvoice.tuition_amount },
+                    detailInvoice.admission_amount > 0 && { name: 'Admission Fee', amount: detailInvoice.admission_amount },
+                    detailInvoice.exam_amount > 0 && { name: 'Examination Fee', amount: detailInvoice.exam_amount },
+                    detailInvoice.other_amount > 0 && { name: 'Other Charges', amount: detailInvoice.other_amount },
+                    detailInvoice.custom_charge_amount > 0 && {
+                      name: detailInvoice.custom_charge_label || 'Custom Charge',
+                      amount: detailInvoice.custom_charge_amount,
+                    },
+                  ].filter(Boolean) as Array<{ name: string; amount: number }>
+              ).map((item, idx) => (
+                <div key={idx} className="flex justify-between px-3 py-2">
+                  <span>{item.name}</span>
+                  <strong className="tabular-nums">{formatNPR(item.amount, currency)}</strong>
+                </div>
+              ))}
+              {detailInvoice.discount_amount > 0 && (
+                <div className="flex justify-between px-3 py-2 text-amber-700 dark:text-[#FBBF24]">
+                  <span>Discount ({detailInvoice.scholarship_label || 'Scholarship'})</span>
+                  <strong className="tabular-nums">-{formatNPR(detailInvoice.discount_amount, currency)}</strong>
+                </div>
+              )}
+              <div className="flex justify-between bg-[var(--surface-muted)] px-3 py-2 font-bold">
+                <span>Net Payable</span>
+                <span className="tabular-nums">{formatNPR(detailInvoice.total_amount, currency)}</span>
+              </div>
+              <div className="flex justify-between px-3 py-2 font-bold text-red-600 dark:text-[#F87171]">
+                <span>Remaining Balance</span>
+                <span className="tabular-nums">{formatNPR(detailInvoice.balance_amount, currency)}</span>
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-1">
+              {detailInvoice.balance_amount > 0 && detailInvoice.record_status !== 'Voided' && (
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => {
+                    const invId = detailInvoice.id;
+                    setDetailInvoice(null);
+                    setConsolidatedPreselectIds([invId]);
+                    setConsolidatedPayOpen(true);
+                  }}
+                >
+                  <Wallet className="h-3.5 w-3.5" />
+                  Record Payment
+                </Button>
+              )}
+              <Button type="button" variant="outline" size="sm" onClick={() => setDetailInvoice(null)}>
+                Close
+              </Button>
+            </div>
+          </div>
+        )}
+      </Dialog>
+
+      {/* Right-Click Menu: Left Student Account List */}
+      <ContextMenu
+        open={Boolean(studentContextMenu.menuState)}
+        x={studentContextMenu.menuState?.x || 0}
+        y={studentContextMenu.menuState?.y || 0}
+        onClose={studentContextMenu.closeMenu}
+        items={
+          studentContextMenu.menuState
+            ? (() => {
+                const st = studentContextMenu.menuState.data;
+                const bal = studentBalanceMap.get(st.id)?.balance || 0;
+                const hasUnpaid = invoices.some(
+                  (i) => i.student_id === st.id && i.record_status !== 'Voided' && i.balance_amount > 0
+                );
+                const items: ContextMenuItem[] = [
+                  {
+                    id: 'record-payment',
+                    label: bal > 0 ? `Record Payment (${formatNPR(bal, currency)})` : 'Record Payment',
+                    icon: Wallet,
+                    disabled: !hasUnpaid,
+                    onSelect: () => {
+                      setLedgerStudentId(st.id);
+                      setMobileLedgerView('ledger');
+                      setConsolidatedPreselectIds(undefined);
+                      setConsolidatedPayOpen(true);
+                    },
+                  },
+                  {
+                    id: 'generate-single-bill',
+                    label: 'Generate Single Bill',
+                    icon: FilePlus2,
+                    onSelect: () => openSingleBillModal(st.id, true),
+                  },
+                  {
+                    id: 'print-statement',
+                    label: 'Print Statement',
+                    icon: Printer,
+                    onSelect: () => {
+                      setLedgerStudentId(st.id);
+                      setMobileLedgerView('ledger');
+                      setPrintMode('ledger');
+                      setLedgerPrintOpen(true);
+                    },
+                  },
+                  {
+                    id: 'copy-student-id',
+                    label: `Copy Student ID (${st.student_code})`,
+                    icon: Copy,
+                    dividerBefore: true,
+                    onSelect: async () => {
+                      try {
+                        await navigator.clipboard.writeText(st.student_code);
+                        toast.success(`Copied ${st.student_code}`);
+                      } catch {
+                        toast.error('Clipboard copy unavailable');
+                      }
+                    },
+                  },
+                ];
+                return items;
+              })()
+            : []
+        }
+      />
+
+      {/* Right-Click Menu: Ledger Transaction Rows */}
+      <ContextMenu
+        open={Boolean(ledgerEntryContextMenu.menuState)}
+        x={ledgerEntryContextMenu.menuState?.x || 0}
+        y={ledgerEntryContextMenu.menuState?.y || 0}
+        onClose={ledgerEntryContextMenu.closeMenu}
+        items={
+          ledgerEntryContextMenu.menuState
+            ? (() => {
+                const entry = ledgerEntryContextMenu.menuState.data;
+                const items: ContextMenuItem[] = [];
+                if (entry.invoiceRef) {
+                  const inv = entry.invoiceRef;
+                  if (inv.balance_amount > 0 && inv.record_status !== 'Voided') {
+                    items.push({
+                      id: 'pay-invoice',
+                      label: `Record Payment (${formatNPR(inv.balance_amount, currency)})`,
+                      icon: Wallet,
+                      onSelect: () => {
+                        setConsolidatedPreselectIds([inv.id]);
+                        setConsolidatedPayOpen(true);
+                      },
+                    });
+                  }
+                  items.push({
+                    id: 'view-invoice',
+                    label: 'View Invoice',
+                    icon: Eye,
+                    onSelect: () => setDetailInvoice(inv),
+                  });
+                  if (canReconcile && inv.record_status !== 'Voided') {
+                    items.push({
+                      id: 'reconcile-invoice',
+                      label: 'Reconcile / Correct Entry',
+                      icon: Scale,
+                      dividerBefore: true,
+                      onSelect: () => setReconcileTarget({ kind: 'invoice', invoice: inv }),
+                    });
+                  }
+                } else if (entry.paymentRef) {
+                  const pay = entry.paymentRef;
+                  items.push({
+                    id: 'print-receipt',
+                    label: 'Print Receipt',
+                    icon: Printer,
+                    onSelect: () => {
+                      setPrintMode('receipt');
+                      setPrintPayment(pay);
+                    },
+                  });
+                  items.push({
+                    id: 'copy-receipt-no',
+                    label: `Copy Receipt # (${pay.receipt_number})`,
+                    icon: FileText,
+                    onSelect: async () => {
+                      try {
+                        await navigator.clipboard.writeText(pay.receipt_number);
+                        toast.success(`Copied ${pay.receipt_number}`);
+                      } catch {
+                        toast.error('Clipboard copy unavailable');
+                      }
+                    },
+                  });
+                  if (canReconcile && (pay.record_status || 'Active') === 'Active') {
+                    items.push({
+                      id: 'reconcile-payment',
+                      label: 'Reconcile / Correct Entry',
+                      icon: Scale,
+                      dividerBefore: true,
+                      onSelect: () => setReconcileTarget({ kind: 'payment', payment: pay }),
+                    });
+                  }
+                }
+                return items;
+              })()
+            : []
+        }
+      />
     </div>
   );
 }

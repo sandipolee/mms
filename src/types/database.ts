@@ -29,6 +29,7 @@ export interface AcademicSession {
   start_date: string;
   end_date: string;
   is_current: boolean;
+  is_archived?: boolean;
   created_at: string;
   updated_at: string;
 }

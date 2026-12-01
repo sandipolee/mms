@@ -151,7 +151,8 @@ export function DashboardClient({
                   {stats.activeStudents}
                 </p>
                 <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                  {stats.totalStudents} registered across {stats.totalClasses} classes
+                  {stats.totalStudents} registered across {stats.totalClasses}{' '}
+                  {stats.totalClasses === 1 ? 'class' : 'classes'}
                 </p>
               </div>
               <div className="flex h-10 w-10 items-center justify-center rounded-[10px] bg-blue-50 text-[#2459C5] dark:bg-blue-950/60 dark:text-[#60A5FA]">
@@ -189,7 +190,8 @@ export function DashboardClient({
                   {formatNPR(stats.outstandingFees, currency)}
                 </p>
                 <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                  {stats.pendingInvoicesCount} pending or partial bills
+                  {stats.pendingInvoicesCount} pending or partial{' '}
+                  {stats.pendingInvoicesCount === 1 ? 'bill' : 'bills'}
                 </p>
               </div>
               <div className="flex h-10 w-10 items-center justify-center rounded-[10px] bg-red-50 text-red-600 dark:bg-red-950/60 dark:text-[#F87171]">
@@ -210,7 +212,9 @@ export function DashboardClient({
                   {formatNPR(stats.totalDiscountsGranted, currency)}
                 </p>
                 <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                  {stats.scholarshipStudentsCount} students • Month: {formatNPR(stats.monthlyFeeCollection, currency)}
+                  {stats.scholarshipStudentsCount}{' '}
+                  {stats.scholarshipStudentsCount === 1 ? 'student' : 'students'} • Month:{' '}
+                  {formatNPR(stats.monthlyFeeCollection, currency)}
                 </p>
               </div>
               <div className="flex h-10 w-10 items-center justify-center rounded-[10px] bg-amber-50 text-amber-600 dark:bg-amber-950/60 dark:text-[#FBBF24]">

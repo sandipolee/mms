@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
+import { useRouter } from 'next/navigation';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { toast } from 'sonner';
@@ -27,6 +28,10 @@ import {
   IdCard,
   User,
   Wallet,
+  ArrowUpDown,
+  ArrowUp,
+  ArrowDown,
+  Copy,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { studentFormSchema, type StudentFormValues } from '@/lib/validations';
@@ -45,6 +50,7 @@ import { Badge } from '@/components/ui/badge';
 import { Dialog } from '@/components/ui/dialog';
 import { BSDatePicker } from '@/components/ui/bs-date-picker';
 import { SchoolCrest } from '@/components/ui/school-crest';
+import { ContextMenu, useContextMenu, type ContextMenuItem } from '@/components/ui/context-menu';
 import {
   TableColumnToggle,
   useTableCustomization,
@@ -69,12 +75,32 @@ const STUDENT_TABLE_COLUMNS: ColumnDef[] = [
 
 export interface StudentRecentFee {
   id: string;
+  invoice_number?: string | null;
   title: string | null;
   billing_month_bs: number;
   billing_year_bs: number;
+  due_date?: string | null;
   total_amount: number;
+  paid_amount?: number;
   balance_amount: number;
   status: string;
+}
+
+export interface StudentRecentPayment {
+  id: string;
+  receipt_number: string;
+  payment_type: string;
+  payment_date: string;
+  amount_paid: number;
+  payment_method: string;
+}
+
+export interface StudentFeeSummary {
+  total_billed: number;
+  total_paid: number;
+  total_outstanding: number;
+  invoice_count: number;
+  payment_count: number;
 }
 
 export interface EnrichedStudent {
@@ -107,6 +133,8 @@ export interface EnrichedStudent {
   occupation: string | null;
   parent_address: string | null;
   recent_fees?: StudentRecentFee[];
+  recent_payments?: StudentRecentPayment[];
+  fee_summary?: StudentFeeSummary;
 }
 
 const SCHOLARSHIP_PRESETS = [
@@ -139,6 +167,7 @@ export function StudentsClient({
   schoolName,
   currency = 'Rs.',
   initialAction = '',
+  initialStudentId = '',
 }: {
   initialStudents: EnrichedStudent[];
   classes: SchoolClass[];
@@ -147,8 +176,11 @@ export function StudentsClient({
   schoolName: string;
   currency?: string;
   initialAction?: string;
+  initialStudentId?: string;
 }) {
+  const router = useRouter();
   const supabase = createClient();
+  const studentRowMenu = useContextMenu<EnrichedStudent>();
   const canEdit = ['Administrator', 'Principal', 'Receptionist'].includes(userRole);
   const canAccessLedger = ['Administrator', 'Principal', 'Accountant', 'Receptionist'].includes(userRole);
   const currentSession = sessions.find((s) => s.is_current) || sessions[0];
@@ -158,13 +190,18 @@ export function StudentsClient({
   const [classFilter, setClassFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [page, setPage] = useState(1);
-  const pageSize = 8;
+  const [pageSize, setPageSize] = useState<number>(8);
+  const [sortBy, setSortBy] = useState<'student_code' | 'full_name' | 'class_name' | 'roll_number' | 'status'>('student_code');
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
   const studentTable = useTableCustomization('mms_cols_students_v2', STUDENT_TABLE_COLUMNS);
 
   const [formOpen, setFormOpen] = useState(false);
   const [excelImportOpen, setExcelImportOpen] = useState(false);
   const [editingStudent, setEditingStudent] = useState<EnrichedStudent | null>(null);
-  const [profileStudent, setProfileStudent] = useState<EnrichedStudent | null>(null);
+  const [profileStudent, setProfileStudent] = useState<EnrichedStudent | null>(() => {
+    if (!initialStudentId) return null;
+    return initialStudents.find((s) => s.id === initialStudentId) || null;
+  });
   const [profileTab, setProfileTab] = useState<'overview' | 'fees' | 'guardian'>('overview');
   const [promoteOpen, setPromoteOpen] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -237,6 +274,17 @@ export function StudentsClient({
   }
 
   useEffect(() => {
+    if (initialStudentId) {
+      const target = students.find((s) => s.id === initialStudentId);
+      if (target) {
+        setProfileStudent(target);
+        setProfileTab('overview');
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialStudentId]);
+
+  useEffect(() => {
     if (initialAction === 'new' && canEdit) {
       openNew();
     } else if (initialAction === 'import' && canEdit) {
@@ -254,7 +302,8 @@ export function StudentsClient({
         *,
         enrollments(id, class_id, academic_session_id, roll_number, status, classes(name), academic_sessions(name)),
         student_parents(parent_id, parents(*)),
-        fee_invoices(id, invoice_title, billing_month_bs, billing_year_bs, total_amount, balance_amount, status, created_at)
+        fee_invoices(id, invoice_number, invoice_title, billing_month_bs, billing_year_bs, due_date, total_amount, paid_amount, balance_amount, status, record_status, created_at),
+        fee_payments(id, receipt_number, payment_type, payment_date, amount_paid, payment_method, record_status, created_at)
       `)
       .order('student_code', { ascending: true });
 
@@ -264,24 +313,58 @@ export function StudentsClient({
     }
 
     const mapped: EnrichedStudent[] = (data || []).map((row) => {
-      const enr = Array.isArray(row.enrollments) ? row.enrollments[0] : null;
+      const allEnrs = (Array.isArray(row.enrollments) ? row.enrollments : []) as Array<{
+        id: string;
+        class_id: string;
+        academic_session_id: string;
+        roll_number: number | null;
+        status: string;
+        classes?: { name?: string } | null;
+        academic_sessions?: { name?: string } | null;
+      }>;
+      const enr =
+        allEnrs.find((e) => e.academic_session_id === currentSession?.id) ||
+        allEnrs.find((e) => e.status === 'Enrolled') ||
+        allEnrs[0] ||
+        null;
       const sp = Array.isArray(row.student_parents) ? row.student_parents[0] : null;
       const parent = sp?.parents || null;
-      const invs = Array.isArray(row.fee_invoices)
+      const activeInvoices = Array.isArray(row.fee_invoices)
         ? (row.fee_invoices as Array<{
             id: string;
+            invoice_number?: string;
             invoice_title: string | null;
             billing_month_bs: number;
             billing_year_bs: number;
+            due_date?: string;
             total_amount: number;
+            paid_amount?: number;
             balance_amount: number;
             status: string;
+            record_status?: string;
             created_at: string;
           }>)
+            .filter((i) => i.record_status !== 'Voided')
             .slice()
             .sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''))
-            .slice(0, 4)
         : [];
+
+      const activePayments = Array.isArray(row.fee_payments)
+        ? (row.fee_payments as Array<{
+            id: string;
+            receipt_number: string;
+            payment_type: string;
+            payment_date: string;
+            amount_paid: number;
+            payment_method: string;
+            record_status?: string;
+            created_at: string;
+          }>)
+            .filter((p) => (p.record_status || 'Active') === 'Active')
+            .slice()
+            .sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''))
+        : [];
+
       return {
         id: row.id,
         student_code: row.student_code,
@@ -311,15 +394,33 @@ export function StudentsClient({
         parent_email: parent?.email || null,
         occupation: parent?.occupation || null,
         parent_address: parent?.address || null,
-        recent_fees: invs.map((i) => ({
+        recent_fees: activeInvoices.slice(0, 8).map((i) => ({
           id: i.id,
+          invoice_number: i.invoice_number || null,
           title: i.invoice_title,
           billing_month_bs: i.billing_month_bs,
           billing_year_bs: i.billing_year_bs,
+          due_date: i.due_date || null,
           total_amount: Number(i.total_amount || 0),
+          paid_amount: Number(i.paid_amount || 0),
           balance_amount: Number(i.balance_amount || 0),
           status: i.status,
         })),
+        recent_payments: activePayments.slice(0, 8).map((p) => ({
+          id: p.id,
+          receipt_number: p.receipt_number,
+          payment_type: p.payment_type,
+          payment_date: p.payment_date,
+          amount_paid: Number(p.amount_paid || 0),
+          payment_method: p.payment_method,
+        })),
+        fee_summary: {
+          total_billed: activeInvoices.reduce((s, i) => s + Number(i.total_amount || 0), 0),
+          total_paid: activePayments.reduce((s, p) => s + Number(p.amount_paid || 0), 0),
+          total_outstanding: activeInvoices.reduce((s, i) => s + Number(i.balance_amount || 0), 0),
+          invoice_count: activeInvoices.length,
+          payment_count: activePayments.length,
+        },
       };
     });
     setStudents(mapped);
@@ -558,9 +659,19 @@ export function StudentsClient({
     }
   }
 
+  function toggleSort(key: typeof sortBy) {
+    if (sortBy === key) {
+      setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortBy(key);
+      setSortDir('asc');
+    }
+    setPage(1);
+  }
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return students.filter((s) => {
+    const list = students.filter((s) => {
       if (classFilter !== 'ALL' && s.class_id !== classFilter) return false;
       if (statusFilter !== 'ALL' && s.status !== statusFilter) return false;
       if (q) {
@@ -577,7 +688,18 @@ export function StudentsClient({
       }
       return true;
     });
-  }, [students, search, classFilter, statusFilter]);
+
+    const dir = sortDir === 'asc' ? 1 : -1;
+    return list.slice().sort((a, b) => {
+      if (sortBy === 'roll_number') {
+        return ((a.roll_number ?? 999999) - (b.roll_number ?? 999999)) * dir || a.full_name.localeCompare(b.full_name);
+      }
+      if (sortBy === 'full_name') return a.full_name.localeCompare(b.full_name) * dir;
+      if (sortBy === 'class_name') return a.class_name.localeCompare(b.class_name) * dir;
+      if (sortBy === 'status') return a.status.localeCompare(b.status) * dir;
+      return a.student_code.localeCompare(b.student_code) * dir;
+    });
+  }, [students, search, classFilter, statusFilter, sortBy, sortDir]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const safePage = Math.min(page, totalPages);
@@ -676,118 +798,251 @@ export function StudentsClient({
               </div>
             </Card>
 
-            {/* Center Student Information + Recent Fees Card */}
+            {/* Center Student Information / Fees & Ledger / Guardian Card */}
             <div className="space-y-5 lg:col-span-6">
-              <Card className="p-6">
-                <h3 className="border-b border-[var(--border)] pb-3 text-sm font-semibold text-[var(--text-primary)]">
-                  {profileTab === 'guardian' ? 'Parent & Guardian Information' : 'Student Information'}
-                </h3>
-
-                {profileTab === 'guardian' ? (
-                  <dl className="mt-4 space-y-3 text-sm">
-                    <div className="grid grid-cols-3 gap-2">
-                      <dt className="text-[var(--text-secondary)]">Primary Guardian</dt>
-                      <dd className="col-span-2 font-semibold">: {profileStudent.guardian_name || '—'}</dd>
+              {profileTab === 'fees' ? (
+                <Card className="p-6 space-y-5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] pb-3">
+                    <div>
+                      <h3 className="text-sm font-semibold text-[var(--text-primary)]">
+                        Fees &amp; Ledger Summary
+                      </h3>
+                      <p className="text-[11px] text-[var(--text-secondary)]">
+                        Active session billing &amp; payment history for {profileStudent.full_name}
+                      </p>
                     </div>
-                    <div className="grid grid-cols-3 gap-2">
-                      <dt className="text-[var(--text-secondary)]">Father&apos;s Name</dt>
-                      <dd className="col-span-2 font-semibold">: {profileStudent.father_name || '—'}</dd>
-                    </div>
-                    <div className="grid grid-cols-3 gap-2">
-                      <dt className="text-[var(--text-secondary)]">Mother&apos;s Name</dt>
-                      <dd className="col-span-2 font-semibold">: {profileStudent.mother_name || '—'}</dd>
-                    </div>
-                    <div className="grid grid-cols-3 gap-2">
-                      <dt className="text-[var(--text-secondary)]">Contact Number</dt>
-                      <dd className="col-span-2 font-bold text-[var(--text-primary)]">: {profileStudent.contact_number}</dd>
-                    </div>
-                    <div className="grid grid-cols-3 gap-2">
-                      <dt className="text-[var(--text-secondary)]">Email</dt>
-                      <dd className="col-span-2 font-semibold">: {profileStudent.parent_email || '—'}</dd>
-                    </div>
-                    <div className="grid grid-cols-3 gap-2">
-                      <dt className="text-[var(--text-secondary)]">Occupation</dt>
-                      <dd className="col-span-2 font-semibold">: {profileStudent.occupation || '—'}</dd>
-                    </div>
-                  </dl>
-                ) : (
-                  <dl className="mt-4 space-y-3 text-sm">
-                    <div className="grid grid-cols-3 gap-2">
-                      <dt className="text-[var(--text-secondary)]">Date of Birth</dt>
-                      <dd className="col-span-2 font-semibold">
-                        : {adToBs(profileStudent.dob_ad).readable} BS ({profileStudent.dob_ad})
-                      </dd>
-                    </div>
-                    <div className="grid grid-cols-3 gap-2">
-                      <dt className="text-[var(--text-secondary)]">Gender</dt>
-                      <dd className="col-span-2 font-semibold">: {profileStudent.gender}</dd>
-                    </div>
-                    <div className="grid grid-cols-3 gap-2">
-                      <dt className="text-[var(--text-secondary)]">Address</dt>
-                      <dd className="col-span-2 font-semibold">: {profileStudent.address}</dd>
-                    </div>
-                    <div className="grid grid-cols-3 gap-2">
-                      <dt className="text-[var(--text-secondary)]">Parent Name</dt>
-                      <dd className="col-span-2 font-semibold">: {profileStudent.guardian_name}</dd>
-                    </div>
-                    <div className="grid grid-cols-3 gap-2">
-                      <dt className="text-[var(--text-secondary)]">Contact</dt>
-                      <dd className="col-span-2 font-bold text-[var(--text-primary)]">: {profileStudent.contact_number}</dd>
-                    </div>
-                    <div className="grid grid-cols-3 gap-2">
-                      <dt className="text-slate-500">Scholarship</dt>
-                      <dd className="col-span-2 font-semibold">
-                        : {formatDiscountLabel(profileStudent) || 'Standard Fee (None)'}
-                      </dd>
-                    </div>
-                  </dl>
-                )}
-              </Card>
-
-              <Card className="p-6">
-                <div className="flex items-center justify-between border-b border-[var(--border)] pb-3">
-                  <h3 className="text-sm font-semibold text-[var(--text-primary)]">Recent Fees</h3>
-                  {canAccessLedger && (
-                    <Link
-                      href={`/fees?tab=ledger&studentId=${profileStudent.id}`}
-                      className="text-xs font-semibold text-[#2459C5] hover:underline dark:text-[#4F8CFF]"
-                    >
-                      Open Full Ledger →
-                    </Link>
-                  )}
-                </div>
-
-                {!profileStudent.recent_fees || profileStudent.recent_fees.length === 0 ? (
-                  <p className="py-6 text-center text-xs text-[var(--text-secondary)]">
-                    No fee invoices generated for this student yet.
-                  </p>
-                ) : (
-                  <div className="mt-3 divide-y divide-[var(--border)]">
-                    {profileStudent.recent_fees.map((fee) => (
-                      <div key={fee.id} className="flex items-center justify-between py-2.5 text-sm">
-                        <div>
-                          <p className="font-semibold text-[var(--text-primary)]">
-                            {fee.title || `${getBSMonthName(fee.billing_month_bs)} ${fee.billing_year_bs} BS`}
-                          </p>
-                          <p className="text-[11px] text-[var(--text-secondary)]">
-                            {getBSMonthName(fee.billing_month_bs)} {fee.billing_year_bs} BS
-                          </p>
-                        </div>
-                        <div className="flex items-center gap-3">
-                          <span className="font-bold tabular-nums">{formatNPR(fee.total_amount, currency)}</span>
-                          <Badge
-                            variant={
-                              fee.status === 'Paid' ? 'success' : fee.status === 'Partial' ? 'warning' : 'destructive'
-                            }
-                          >
-                            {fee.status}
-                          </Badge>
-                        </div>
+                    {canAccessLedger && (
+                      <div className="flex items-center gap-2">
+                        <Link
+                          href={`/fees?tab=generate&mode=single&studentId=${profileStudent.id}`}
+                          className="rounded-lg border border-[var(--border-strong)] bg-[var(--surface)] px-2.5 py-1.5 text-xs font-semibold text-[var(--text-primary)] hover:border-[#2459C5] hover:text-[#2459C5] dark:hover:border-[#4F8CFF] dark:hover:text-[#4F8CFF]"
+                        >
+                          + Single Bill
+                        </Link>
+                        <Link
+                          href={`/fees?tab=ledger&studentId=${profileStudent.id}`}
+                          className="rounded-lg bg-[#2459C5] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#1E4CAD] dark:bg-[#4F8CFF] dark:text-[#0F172A]"
+                        >
+                          Open Full Ledger →
+                        </Link>
                       </div>
-                    ))}
+                    )}
                   </div>
-                )}
-              </Card>
+
+                  {/* Financial Totals Strip */}
+                  <div className="grid grid-cols-3 gap-3">
+                    <div className="rounded-lg border border-[var(--border)] bg-[var(--surface-muted)] p-3">
+                      <p className="text-[11px] font-medium text-[var(--text-secondary)]">Total Billed</p>
+                      <p className="mt-1 text-base font-bold tabular-nums text-[var(--text-primary)]">
+                        {formatNPR(profileStudent.fee_summary?.total_billed || 0, currency)}
+                      </p>
+                      <p className="text-[10px] text-[var(--text-muted)]">
+                        {profileStudent.fee_summary?.invoice_count || 0}{' '}
+                        {(profileStudent.fee_summary?.invoice_count || 0) === 1 ? 'invoice' : 'invoices'}
+                      </p>
+                    </div>
+                    <div className="rounded-lg border border-[var(--border)] bg-[var(--surface-muted)] p-3">
+                      <p className="text-[11px] font-medium text-[var(--text-secondary)]">Total Paid</p>
+                      <p className="mt-1 text-base font-bold tabular-nums text-emerald-600 dark:text-[#4ADE80]">
+                        {formatNPR(profileStudent.fee_summary?.total_paid || 0, currency)}
+                      </p>
+                      <p className="text-[10px] text-[var(--text-muted)]">
+                        {profileStudent.fee_summary?.payment_count || 0}{' '}
+                        {(profileStudent.fee_summary?.payment_count || 0) === 1 ? 'receipt' : 'receipts'}
+                      </p>
+                    </div>
+                    <div className="rounded-lg border border-[var(--border)] bg-[var(--surface-muted)] p-3">
+                      <p className="text-[11px] font-medium text-[var(--text-secondary)]">Outstanding Due</p>
+                      <p className="mt-1 text-base font-bold tabular-nums text-red-600 dark:text-[#F87171]">
+                        {formatNPR(profileStudent.fee_summary?.total_outstanding || 0, currency)}
+                      </p>
+                      <p className="text-[10px] text-[var(--text-muted)]">Current balance</p>
+                    </div>
+                  </div>
+
+                  {/* Invoices Section */}
+                  <div>
+                    <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-[var(--text-secondary)]">
+                      Invoices
+                    </h4>
+                    {!profileStudent.recent_fees || profileStudent.recent_fees.length === 0 ? (
+                      <p className="rounded-lg border border-dashed border-[var(--border)] py-4 text-center text-xs text-[var(--text-secondary)]">
+                        No fee invoices generated for this student yet.
+                      </p>
+                    ) : (
+                      <div className="divide-y divide-[var(--border)] rounded-lg border border-[var(--border)]">
+                        {profileStudent.recent_fees.map((fee) => (
+                          <div key={fee.id} className="flex items-center justify-between gap-3 px-3 py-2.5 text-xs">
+                            <div className="min-w-0">
+                              <p className="truncate font-semibold text-[var(--text-primary)]">
+                                {fee.title || `${getBSMonthName(fee.billing_month_bs)} ${fee.billing_year_bs} BS`}
+                              </p>
+                              <p className="text-[11px] text-[var(--text-secondary)]">
+                                {fee.invoice_number ? `${fee.invoice_number} • ` : ''}
+                                {getBSMonthName(fee.billing_month_bs)} {fee.billing_year_bs} BS
+                                {fee.balance_amount > 0 ? ` • Due ${formatNPR(fee.balance_amount, currency)}` : ''}
+                              </p>
+                            </div>
+                            <div className="flex shrink-0 items-center gap-2.5">
+                              <span className="font-bold tabular-nums">{formatNPR(fee.total_amount, currency)}</span>
+                              <Badge
+                                variant={
+                                  fee.status === 'Paid' ? 'success' : fee.status === 'Partial' ? 'warning' : 'destructive'
+                                }
+                              >
+                                {fee.status}
+                              </Badge>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Payments / Receipts Section */}
+                  <div>
+                    <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-[var(--text-secondary)]">
+                      Recent Payments
+                    </h4>
+                    {!profileStudent.recent_payments || profileStudent.recent_payments.length === 0 ? (
+                      <p className="rounded-lg border border-dashed border-[var(--border)] py-4 text-center text-xs text-[var(--text-secondary)]">
+                        No payments recorded yet.
+                      </p>
+                    ) : (
+                      <div className="divide-y divide-[var(--border)] rounded-lg border border-[var(--border)]">
+                        {profileStudent.recent_payments.map((pay) => (
+                          <div key={pay.id} className="flex items-center justify-between gap-3 px-3 py-2.5 text-xs">
+                            <div>
+                              <p className="font-semibold text-[var(--text-primary)]">
+                                Receipt {pay.receipt_number}
+                              </p>
+                              <p className="text-[11px] text-[var(--text-secondary)]">
+                                {adToBs(pay.payment_date).readable} BS • {pay.payment_method} ({pay.payment_type})
+                              </p>
+                            </div>
+                            <span className="font-bold tabular-nums text-emerald-600 dark:text-[#4ADE80]">
+                              {formatNPR(pay.amount_paid, currency)}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </Card>
+              ) : (
+                <>
+                  <Card className="p-6">
+                    <h3 className="border-b border-[var(--border)] pb-3 text-sm font-semibold text-[var(--text-primary)]">
+                      {profileTab === 'guardian' ? 'Parent & Guardian Information' : 'Student Information'}
+                    </h3>
+
+                    {profileTab === 'guardian' ? (
+                      <dl className="mt-4 space-y-3 text-sm">
+                        <div className="grid grid-cols-3 gap-2">
+                          <dt className="text-[var(--text-secondary)]">Primary Guardian</dt>
+                          <dd className="col-span-2 font-semibold">: {profileStudent.guardian_name || '—'}</dd>
+                        </div>
+                        <div className="grid grid-cols-3 gap-2">
+                          <dt className="text-[var(--text-secondary)]">Father&apos;s Name</dt>
+                          <dd className="col-span-2 font-semibold">: {profileStudent.father_name || '—'}</dd>
+                        </div>
+                        <div className="grid grid-cols-3 gap-2">
+                          <dt className="text-[var(--text-secondary)]">Mother&apos;s Name</dt>
+                          <dd className="col-span-2 font-semibold">: {profileStudent.mother_name || '—'}</dd>
+                        </div>
+                        <div className="grid grid-cols-3 gap-2">
+                          <dt className="text-[var(--text-secondary)]">Contact Number</dt>
+                          <dd className="col-span-2 font-bold text-[var(--text-primary)]">: {profileStudent.contact_number}</dd>
+                        </div>
+                        <div className="grid grid-cols-3 gap-2">
+                          <dt className="text-[var(--text-secondary)]">Email</dt>
+                          <dd className="col-span-2 font-semibold">: {profileStudent.parent_email || '—'}</dd>
+                        </div>
+                        <div className="grid grid-cols-3 gap-2">
+                          <dt className="text-[var(--text-secondary)]">Occupation</dt>
+                          <dd className="col-span-2 font-semibold">: {profileStudent.occupation || '—'}</dd>
+                        </div>
+                      </dl>
+                    ) : (
+                      <dl className="mt-4 space-y-3 text-sm">
+                        <div className="grid grid-cols-3 gap-2">
+                          <dt className="text-[var(--text-secondary)]">Date of Birth</dt>
+                          <dd className="col-span-2 font-semibold">
+                            : {adToBs(profileStudent.dob_ad).readable} BS ({profileStudent.dob_ad})
+                          </dd>
+                        </div>
+                        <div className="grid grid-cols-3 gap-2">
+                          <dt className="text-[var(--text-secondary)]">Gender</dt>
+                          <dd className="col-span-2 font-semibold">: {profileStudent.gender}</dd>
+                        </div>
+                        <div className="grid grid-cols-3 gap-2">
+                          <dt className="text-[var(--text-secondary)]">Address</dt>
+                          <dd className="col-span-2 font-semibold">: {profileStudent.address}</dd>
+                        </div>
+                        <div className="grid grid-cols-3 gap-2">
+                          <dt className="text-[var(--text-secondary)]">Parent Name</dt>
+                          <dd className="col-span-2 font-semibold">: {profileStudent.guardian_name}</dd>
+                        </div>
+                        <div className="grid grid-cols-3 gap-2">
+                          <dt className="text-[var(--text-secondary)]">Contact</dt>
+                          <dd className="col-span-2 font-bold text-[var(--text-primary)]">: {profileStudent.contact_number}</dd>
+                        </div>
+                        <div className="grid grid-cols-3 gap-2">
+                          <dt className="text-slate-500">Scholarship</dt>
+                          <dd className="col-span-2 font-semibold">
+                            : {formatDiscountLabel(profileStudent) || 'Standard Fee (None)'}
+                          </dd>
+                        </div>
+                      </dl>
+                    )}
+                  </Card>
+
+                  <Card className="p-6">
+                    <div className="flex items-center justify-between border-b border-[var(--border)] pb-3">
+                      <h3 className="text-sm font-semibold text-[var(--text-primary)]">Recent Fees</h3>
+                      {canAccessLedger && (
+                        <Link
+                          href={`/fees?tab=ledger&studentId=${profileStudent.id}`}
+                          className="text-xs font-semibold text-[#2459C5] hover:underline dark:text-[#4F8CFF]"
+                        >
+                          Open Full Ledger →
+                        </Link>
+                      )}
+                    </div>
+
+                    {!profileStudent.recent_fees || profileStudent.recent_fees.length === 0 ? (
+                      <p className="py-6 text-center text-xs text-[var(--text-secondary)]">
+                        No fee invoices generated for this student yet.
+                      </p>
+                    ) : (
+                      <div className="mt-3 divide-y divide-[var(--border)]">
+                        {profileStudent.recent_fees.slice(0, 4).map((fee) => (
+                          <div key={fee.id} className="flex items-center justify-between py-2.5 text-sm">
+                            <div>
+                              <p className="font-semibold text-[var(--text-primary)]">
+                                {fee.title || `${getBSMonthName(fee.billing_month_bs)} ${fee.billing_year_bs} BS`}
+                              </p>
+                              <p className="text-[11px] text-[var(--text-secondary)]">
+                                {getBSMonthName(fee.billing_month_bs)} {fee.billing_year_bs} BS
+                              </p>
+                            </div>
+                            <div className="flex items-center gap-3">
+                              <span className="font-bold tabular-nums">{formatNPR(fee.total_amount, currency)}</span>
+                              <Badge
+                                variant={
+                                  fee.status === 'Paid' ? 'success' : fee.status === 'Partial' ? 'warning' : 'destructive'
+                                }
+                              >
+                                {fee.status}
+                              </Badge>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </Card>
+                </>
+              )}
 
               {/* Hidden/Printable Official Student ID & Profile Sheet */}
               <div id="printable-document" className="hidden print:block rounded-xl border border-slate-300 bg-white p-6 text-slate-900">
@@ -935,20 +1190,55 @@ export function StudentsClient({
           {/* STUDENTS DATA TABLE */}
           <Card className="overflow-hidden">
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
+              <table className="w-full text-left text-xs">
                 <thead>
-                  <tr className="border-b border-[var(--border)] bg-[var(--surface-muted)] text-xs font-semibold uppercase text-[var(--text-secondary)]">
+                  <tr className="border-b border-[var(--border)] bg-[var(--surface-muted)] text-[11px] font-semibold uppercase text-[var(--text-secondary)]">
                     {canEdit && <th className={`w-9 ${studentTable.cellPadClass}`}></th>}
-                    {studentTable.isVisible('row_num') && <th className={`w-12 ${studentTable.cellPadClass}`}>#</th>}
-                    {studentTable.isVisible('student_code') && <th className={studentTable.cellPadClass}>Student ID</th>}
+                    {studentTable.isVisible('row_num') && <th className={`w-10 ${studentTable.cellPadClass}`}>#</th>}
+                    {studentTable.isVisible('student_code') && (
+                      <th className={`whitespace-nowrap ${studentTable.cellPadClass}`}>
+                        <button type="button" onClick={() => toggleSort('student_code')} className="inline-flex items-center gap-1 hover:text-[var(--text-primary)] cursor-pointer">
+                          Student ID
+                          {sortBy === 'student_code' ? (sortDir === 'asc' ? <ArrowUp className="h-3 w-3" /> : <ArrowDown className="h-3 w-3" />) : <ArrowUpDown className="h-3 w-3 opacity-40" />}
+                        </button>
+                      </th>
+                    )}
                     {studentTable.isVisible('photo') && <th className={studentTable.cellPadClass}>Photo</th>}
-                    {studentTable.isVisible('student') && <th className={studentTable.cellPadClass}>Name</th>}
-                    {studentTable.isVisible('class') && <th className={studentTable.cellPadClass}>Class</th>}
-                    {studentTable.isVisible('roll') && <th className={studentTable.cellPadClass}>Roll No.</th>}
-                    {studentTable.isVisible('scholarship') && <th className={studentTable.cellPadClass}>Scholarship</th>}
-                    {studentTable.isVisible('status') && <th className={studentTable.cellPadClass}>Status</th>}
-                    {studentTable.isVisible('guardian') && <th className={studentTable.cellPadClass}>Parent Contact</th>}
-                    {studentTable.isVisible('dob') && <th className={studentTable.cellPadClass}>DOB (BS)</th>}
+                    {studentTable.isVisible('student') && (
+                      <th className={`whitespace-nowrap ${studentTable.cellPadClass}`}>
+                        <button type="button" onClick={() => toggleSort('full_name')} className="inline-flex items-center gap-1 hover:text-[var(--text-primary)] cursor-pointer">
+                          Name
+                          {sortBy === 'full_name' ? (sortDir === 'asc' ? <ArrowUp className="h-3 w-3" /> : <ArrowDown className="h-3 w-3" />) : <ArrowUpDown className="h-3 w-3 opacity-40" />}
+                        </button>
+                      </th>
+                    )}
+                    {studentTable.isVisible('class') && (
+                      <th className={`whitespace-nowrap ${studentTable.cellPadClass}`}>
+                        <button type="button" onClick={() => toggleSort('class_name')} className="inline-flex items-center gap-1 hover:text-[var(--text-primary)] cursor-pointer">
+                          Class
+                          {sortBy === 'class_name' ? (sortDir === 'asc' ? <ArrowUp className="h-3 w-3" /> : <ArrowDown className="h-3 w-3" />) : <ArrowUpDown className="h-3 w-3 opacity-40" />}
+                        </button>
+                      </th>
+                    )}
+                    {studentTable.isVisible('roll') && (
+                      <th className={`whitespace-nowrap ${studentTable.cellPadClass}`}>
+                        <button type="button" onClick={() => toggleSort('roll_number')} className="inline-flex items-center gap-1 hover:text-[var(--text-primary)] cursor-pointer">
+                          Roll
+                          {sortBy === 'roll_number' ? (sortDir === 'asc' ? <ArrowUp className="h-3 w-3" /> : <ArrowDown className="h-3 w-3" />) : <ArrowUpDown className="h-3 w-3 opacity-40" />}
+                        </button>
+                      </th>
+                    )}
+                    {studentTable.isVisible('scholarship') && <th className={`whitespace-nowrap ${studentTable.cellPadClass}`}>Scholarship</th>}
+                    {studentTable.isVisible('status') && (
+                      <th className={`whitespace-nowrap ${studentTable.cellPadClass}`}>
+                        <button type="button" onClick={() => toggleSort('status')} className="inline-flex items-center gap-1 hover:text-[var(--text-primary)] cursor-pointer">
+                          Status
+                          {sortBy === 'status' ? (sortDir === 'asc' ? <ArrowUp className="h-3 w-3" /> : <ArrowDown className="h-3 w-3" />) : <ArrowUpDown className="h-3 w-3 opacity-40" />}
+                        </button>
+                      </th>
+                    )}
+                    {studentTable.isVisible('guardian') && <th className={`whitespace-nowrap ${studentTable.cellPadClass}`}>Parent Contact</th>}
+                    {studentTable.isVisible('dob') && <th className={`whitespace-nowrap ${studentTable.cellPadClass}`}>DOB (BS)</th>}
                     {studentTable.isVisible('address') && <th className={studentTable.cellPadClass}>Address</th>}
                     {studentTable.isVisible('actions') && <th className={`${studentTable.cellPadClass} text-right`}>Actions</th>}
                   </tr>
@@ -976,7 +1266,11 @@ export function StudentsClient({
                         .toUpperCase();
 
                       return (
-                        <tr key={s.id} className="transition hover:bg-[var(--surface-hover)]">
+                        <tr
+                          key={s.id}
+                          onContextMenu={(e) => studentRowMenu.openMenu(e, s)}
+                          className="transition hover:bg-[var(--surface-hover)]"
+                        >
                           {canEdit && (
                             <td className={studentTable.cellPadClass}>
                               <input
@@ -1030,20 +1324,20 @@ export function StudentsClient({
                             </td>
                           )}
                           {studentTable.isVisible('class') && (
-                            <td className={`${studentTable.cellPadClass} font-medium text-slate-700 dark:text-slate-200`}>
+                            <td className={`${studentTable.cellPadClass} whitespace-nowrap font-medium text-slate-700 dark:text-slate-200`}>
                               {s.class_name}
                             </td>
                           )}
                           {studentTable.isVisible('roll') && (
-                            <td className={`${studentTable.cellPadClass} font-semibold text-slate-600 dark:text-slate-300`}>
+                            <td className={`${studentTable.cellPadClass} whitespace-nowrap font-semibold tabular-nums text-slate-600 dark:text-slate-300`}>
                               {s.roll_number ? String(s.roll_number).padStart(3, '0') : String(rowNum).padStart(3, '0')}
                             </td>
                           )}
                           {studentTable.isVisible('scholarship') && (
-                            <td className={studentTable.cellPadClass}>
+                            <td className={`${studentTable.cellPadClass} whitespace-nowrap`}>
                               {discLabel ? (
-                                <Badge variant="warning" className="text-[11px]">
-                                  <Award className="mr-1 h-3 w-3" />
+                                <Badge variant="warning" className="whitespace-nowrap text-[11px]">
+                                  <Award className="mr-1 h-3 w-3 shrink-0" />
                                   {discLabel}
                                 </Badge>
                               ) : (
@@ -1128,10 +1422,28 @@ export function StudentsClient({
 
             {/* Numbered Pagination Footer */}
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border)] px-4 py-3 text-xs text-[var(--text-secondary)]">
-              <span>
-                Showing {filtered.length === 0 ? 0 : startIdx + 1}–{Math.min(startIdx + pageSize, filtered.length)} of{' '}
-                {filtered.length} students
-              </span>
+              <div className="flex items-center gap-3">
+                <span>
+                  Showing {filtered.length === 0 ? 0 : startIdx + 1}–{Math.min(startIdx + pageSize, filtered.length)} of{' '}
+                  {filtered.length} {filtered.length === 1 ? 'student' : 'students'}
+                </span>
+                <label className="inline-flex items-center gap-1.5">
+                  <span>Per page:</span>
+                  <select
+                    aria-label="Students per page"
+                    value={pageSize}
+                    onChange={(e) => {
+                      setPageSize(Number(e.target.value));
+                      setPage(1);
+                    }}
+                    className="h-7 rounded-[6px] border border-[var(--border-strong)] bg-[var(--surface)] px-2 text-xs font-semibold text-[var(--text-primary)]"
+                  >
+                    <option value={8}>8</option>
+                    <option value={25}>25</option>
+                    <option value={50}>50</option>
+                  </select>
+                </label>
+              </div>
               <div className="flex items-center gap-1">
                 <button
                   type="button"
@@ -1369,7 +1681,7 @@ export function StudentsClient({
             </div>
           </div>
 
-          <div className="flex justify-end gap-2 border-t border-slate-200 pt-4 dark:border-slate-800">
+          <div className="sticky bottom-0 z-10 -mx-6 -mb-6 mt-4 flex justify-end gap-2 border-t border-[var(--border)] bg-[var(--surface-raised)] px-6 py-3.5">
             <Button type="button" variant="outline" onClick={() => setFormOpen(false)}>
               Cancel
             </Button>
@@ -1425,6 +1737,73 @@ export function StudentsClient({
           onImported={refreshStudents}
         />
       )}
+
+      {/* Contextual Right-Click Menu for Student Rows */}
+      <ContextMenu
+        open={Boolean(studentRowMenu.menuState)}
+        x={studentRowMenu.menuState?.x || 0}
+        y={studentRowMenu.menuState?.y || 0}
+        onClose={studentRowMenu.closeMenu}
+        items={
+          studentRowMenu.menuState
+            ? (() => {
+                const st = studentRowMenu.menuState.data;
+                const items: ContextMenuItem[] = [
+                  {
+                    id: 'view-profile',
+                    label: 'View Profile',
+                    icon: Eye,
+                    onSelect: () => {
+                      setProfileTab('overview');
+                      setProfileStudent(st);
+                    },
+                  },
+                ];
+                if (canAccessLedger) {
+                  items.push(
+                    {
+                      id: 'open-ledger',
+                      label: 'Open Fee Ledger',
+                      icon: BookOpenCheck,
+                      onSelect: () => router.push(`/fees?tab=ledger&studentId=${st.id}`),
+                    },
+                    {
+                      id: 'generate-bill',
+                      label: 'Generate Single Bill',
+                      icon: Receipt,
+                      onSelect: () =>
+                        router.push(`/fees?tab=generate&mode=single&studentId=${st.id}`),
+                    }
+                  );
+                }
+                if (canEdit) {
+                  items.push({
+                    id: 'edit-student',
+                    label: 'Edit Student',
+                    icon: Edit2,
+                    onSelect: () => openEdit(st),
+                    dividerBefore: true,
+                  });
+                }
+                items.push({
+                  id: 'copy-id',
+                  label: `Copy Student ID (${st.student_code})`,
+                  icon: Copy,
+                  dividerBefore: !canEdit,
+                  onSelect: async () => {
+                    try {
+                      await navigator.clipboard.writeText(st.student_code);
+                      toast.success(`Copied ${st.student_code}`);
+                    } catch {
+                      toast.error('Clipboard copy unavailable');
+                    }
+                  },
+                });
+                return items;
+              })()
+            : []
+        }
+      />
     </div>
   );
 }

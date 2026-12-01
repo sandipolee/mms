@@ -36,12 +36,13 @@ export function BSDatePicker({
 
   return (
     <div className="space-y-1">
-      <div className="grid grid-cols-3 gap-1.5">
+      <div className="grid grid-cols-[minmax(88px,1.1fr)_minmax(108px,1.3fr)_minmax(60px,0.7fr)] gap-1.5">
         <Select
           disabled={disabled}
           value={bs.year}
           onChange={(e) => updatePart(Number(e.target.value), bs.month, bs.day)}
           aria-label="BS Year"
+          className="px-2 text-xs"
         >
           {years.map((y) => (
             <option key={y} value={y}>
@@ -54,6 +55,7 @@ export function BSDatePicker({
           value={bs.month}
           onChange={(e) => updatePart(bs.year, Number(e.target.value), bs.day)}
           aria-label="BS Month"
+          className="px-2 text-xs"
         >
           {BS_MONTHS.map((m) => (
             <option key={m.value} value={m.value}>
@@ -66,6 +68,7 @@ export function BSDatePicker({
           value={bs.day}
           onChange={(e) => updatePart(bs.year, bs.month, Number(e.target.value))}
           aria-label="BS Day"
+          className="px-2 text-xs"
         >
           {days.map((d) => (
             <option key={d} value={d}>
